@@ -37,8 +37,17 @@ class PreparedRound(NamedTuple):
 
 
 def reject_codex_options(args):
+    if getattr(args, "codex_fast", False):
+        raise CliError("codex_fast_backend", "--codex-fast requires --backend codex")
+    if getattr(args, "codex_model", None) is not None:
+        raise CliError("codex_model_backend", "--codex-model requires --backend codex")
     if getattr(args, "codex_bin", None) or getattr(args, "codex_tool", None):
         raise CliError("wrong_backend", "Codex options require --backend codex")
+
+
+def reject_pi_model(args):
+    if getattr(args, "pi_model", None) is not None:
+        raise CliError("pi_model_backend", "--pi-model requires --backend pi")
 
 
 class Transport:
@@ -76,6 +85,7 @@ class Transport:
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
+        reject_pi_model(args)
         reject_codex_options(args)
         return {}, {}, self.new_session_id()
 
@@ -144,6 +154,7 @@ class ClaudeTransport(Transport):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
+        reject_pi_model(args)
         reject_codex_options(args)
         from claude_quota import account_home
         claude_bin = ct.resolve_claude_bin(ctx.claude_bin_raw)
@@ -213,6 +224,7 @@ class KimiTransport(Transport):
             raise CliError("wrong_backend", "OpenCode options require --backend opencode")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
+        reject_pi_model(args)
         if read_dirs or required_files:
             raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
         reject_codex_options(args)
@@ -269,6 +281,7 @@ class OpenCodeTransport(Transport):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
+        reject_pi_model(args)
         reject_codex_options(args)
         import opencode_backend
         fields = opencode_backend.prepare(args.opencode_bin, args.opencode_tool, args.allow_tool)
@@ -321,8 +334,10 @@ class PiTransport(Transport):
         reject_codex_options(args)
         import pi_backend
         session_id = self.new_session_id()
-        fields = pi_backend.prepare(args.pi_bin, args.pi_tool, args.allow_tool)
-        fields.update(model=pi_backend.MODEL, effort=pi_backend.EFFORT,
+        # An unknown model is refused here, before any CLI probe or job.
+        model, _, _, effort = pi_backend.resolve_profile(getattr(args, "pi_model", None))
+        fields = pi_backend.prepare(args.pi_bin, args.pi_tool, args.allow_tool, model=model)
+        fields.update(model=model, effort=effort,
                       pi_session_dir=os.path.join(ctx.state_dir, "pi-sessions", session_id),
                       claude_bin=None, claude_config_dir=None, claude_config_env=None)
         return fields, {}, session_id
@@ -331,6 +346,7 @@ class PiTransport(Transport):
         if read_dirs or required_files:
             raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
         import pi_backend
+        # Revisions keep the model and thinking level saved by the first round.
         pi_backend.require_profile(job)
         return {}
 
@@ -375,10 +391,14 @@ class CodexTransport(Transport):
             raise CliError("wrong_backend", "OpenCode options require --backend opencode")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
+        reject_pi_model(args)
         import codex_backend
+        # An unknown model is refused here, before any catalog probe or job.
+        model, effort = codex_backend.resolve_profile(getattr(args, "codex_model", None))
         fields = codex_backend.prepare(getattr(args, "codex_bin", None), getattr(args, "codex_tool", None),
-                                       args.allow_tool)
-        fields.update(model=codex_backend.MODEL, effort=codex_backend.EFFORT, claude_bin=None,
+                                       args.allow_tool, codex_fast=getattr(args, "codex_fast", False),
+                                       model=model)
+        fields.update(model=model, effort=effort, claude_bin=None,
                       claude_config_dir=None, claude_config_env=None)
         return fields, {}, None
 
@@ -386,6 +406,7 @@ class CodexTransport(Transport):
         if read_dirs or required_files:
             raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
         import codex_backend
+        # Revisions keep the model and effort saved by the first round.
         codex_backend.require_profile(job)
         return {}
 

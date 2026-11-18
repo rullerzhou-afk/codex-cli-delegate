@@ -31,6 +31,13 @@ class DelegateService:
             data["allow_tools"] = job.get("allow_tools", [])
         else:
             data["tools"] = job.get(job["backend"] + "_tools", [])
+        if job.get("backend") == "codex":
+            data["codex_fast"] = bool(job.get("codex_fast", False))
+            data["codex_model"] = job.get("model")
+            data["codex_effort"] = job.get("effort")
+        if job.get("backend") == "pi":
+            data["pi_model"] = job.get("model")
+            data["pi_effort"] = job.get("effort")
         if v:
             data["verified"] = {k: v.get(k) for k in
                                 ("ok", "model_verified", "effort_verified", "session_ok", "completion_basis", "reasons")}
@@ -88,9 +95,22 @@ class DelegateService:
 
     def start(self, owner, request_id, cwd, task, backend="claude", allow_tools=None,
               read_dirs=None, required_files=None, timeout=None, max_revisions=None,
-              kimi_tools=None, opencode_tools=None, pi_tools=None, codex_tools=None):
+              kimi_tools=None, opencode_tools=None, pi_tools=None, codex_tools=None, codex_fast=False,
+              codex_model=None, pi_model=None):
         if backend not in ("claude", "kimi", "opencode", "pi", "codex"):
             raise ct.CliError("unsupported_backend", "supported agents: claude, kimi, opencode, pi, codex")
+        if codex_fast and backend != "codex":
+            raise ct.CliError("codex_fast_backend", "codex_fast requires backend codex")
+        if codex_model is not None:
+            if backend != "codex":
+                raise ct.CliError("codex_model_backend", "codex_model requires backend codex")
+            import codex_backend
+            codex_backend.resolve_profile(codex_model)  # codex_model_unknown before any request or job
+        if pi_model is not None:
+            if backend != "pi":
+                raise ct.CliError("pi_model_backend", "pi_model requires backend pi")
+            import pi_backend
+            pi_backend.resolve_profile(pi_model)  # pi_model_unknown before any request or job
         if not isinstance(task, str) or not task.strip() or len(task.encode()) > ct.PROMPT_MAX_BYTES:
             raise ct.CliError("bad_task", "task must contain 1–1048576 UTF-8 bytes")
         spec = dict(cwd=ct.validate_cwd(cwd), task=task, backend=backend,
@@ -103,6 +123,13 @@ class DelegateService:
             spec["pi_tools"] = pi_tools or []
         if backend == "codex" or codex_tools:
             spec["codex_tools"] = codex_tools or []
+        if codex_fast:
+            spec["codex_fast"] = True
+        # Only an explicit model enters the request digest, so earlier retries match.
+        if codex_model is not None:
+            spec["codex_model"] = codex_model
+        if pi_model is not None:
+            spec["pi_model"] = pi_model
 
         def launch(ctx, request, prompt):
             ct.atomic_write_bytes(str(prompt), task.encode())
@@ -113,7 +140,10 @@ class DelegateService:
                                    kimi_bin=None, kimi_tool=spec["kimi_tools"], opencode_bin=None,
                                    opencode_tool=spec["opencode_tools"], pi_bin=None,
                                    pi_tool=spec.get("pi_tools", []), codex_bin=None,
-                                   codex_tool=spec.get("codex_tools", []), request=request)
+                                   codex_tool=spec.get("codex_tools", []),
+                                   codex_fast=spec.get("codex_fast", False),
+                                   codex_model=spec.get("codex_model"), pi_model=spec.get("pi_model"),
+                                   request=request)
             return ct.cmd_start(ctx, args)
 
         return self.dispatch(owner, request_id, "start", spec, launch)

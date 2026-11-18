@@ -37,11 +37,13 @@ def build_server(service):
                              allow_tools: list[str] | None = None, read_dirs: list[str] | None = None,
                              required_files: list[str] | None = None, timeout: int | None = None,
                              kimi_tools: list[str] | None = None, opencode_tools: list[str] | None = None,
-                             pi_tools: list[str] | None = None, codex_tools: list[str] | None = None) -> dict:
-        """Start authorized work. Include scope and acceptance in task. Reuse request_id when retrying an uncertain call. Claude uses Agent SDK; Kimi/OpenCode/Pi/Codex retain native adapters. timeout=null means no wall-clock kill (default); only set seconds for an explicit limit. Pi defaults to read/grep/find/ls and disables extensions; Bash or PowerShell grants a whole shell. Kimi defaults include ReadMediaFile; optional WebSearch/FetchURL/TodoList. OpenCode supports webfetch/websearch/todowrite/lsp; edit includes write/apply_patch. Codex always has a sandboxed shell: codex_tools read (default, read-only), write (workspace-write in cwd), network (requires write). Claude web access uses allow_tools: WebFetch(domain:example.com), WebSearch."""
+                             pi_tools: list[str] | None = None, codex_tools: list[str] | None = None,
+                             codex_fast: bool = False, codex_model: str | None = None,
+                             pi_model: str | None = None) -> dict:
+        """Start authorized work. Include scope and acceptance in task. Reuse request_id when retrying an uncertain call. Claude uses Agent SDK; Kimi/OpenCode/Pi/Codex retain native adapters. timeout=null means no wall-clock kill (default); only set seconds for an explicit limit. Pi defaults to read/grep/find/ls and disables extensions; Bash or PowerShell grants a whole shell. Kimi defaults include ReadMediaFile; optional WebSearch/FetchURL/TodoList. OpenCode supports webfetch/websearch/todowrite/lsp; edit includes write/apply_patch. Codex always has a sandboxed shell: codex_tools read (default, read-only), write (workspace-write in cwd), network (requires write). codex_fast only applies to the codex backend and selects service_tier="priority". codex_model only applies to the codex backend: null keeps gpt-6.2-sol (xhigh); gpt-6.1-sol also runs at xhigh; gpt-5.6-luna or gpt-6-luna run at max; the effort is fixed by the model and revisions keep the job's model. pi_model only applies to the pi backend: null keeps openrouter/stealth/union-alpha (thinking off); xai/grok-4.7 runs at thinking xhigh; revisions keep the job's model. Claude web access uses allow_tools: WebFetch(domain:example.com), WebSearch."""
         return await asyncio.to_thread(service.start, owner, request_id, cwd, task, backend, allow_tools,
                                        read_dirs, required_files, timeout, None, kimi_tools, opencode_tools,
-                                       pi_tools, codex_tools)
+                                       pi_tools, codex_tools, codex_fast, codex_model, pi_model)
 
     @expose()
     async def delegate_revise(owner: str, request_id: str, job_id: str, expected_round: int,

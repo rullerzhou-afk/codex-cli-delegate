@@ -6,21 +6,46 @@ and Pi it is a native CLI adapter and installs no hooks. It is separate from
 [remote Windows Codex](remote-codex.md): that path is a bounded single-turn
 carrier, while this backend is local and supports same-thread revisions.
 
-## Fixed route and prerequisites
+## Fixed profiles and prerequisites
 
-- Backend `codex`, fixed to model `gpt-6-sol` with reasoning effort `xhigh`.
-  There is no downgrade and no model fallback.
+- Backend `codex`, default model `gpt-6.2-sol` with reasoning effort `xhigh`.
+  MCP `codex_model` or CLI `--codex-model` selects another entry of the fixed
+  profile table. Each model carries exactly one effort, so there is no
+  separate effort option, no downgrade, and no model fallback.
+  - Profile table (`codex_backend.PROFILES`): `gpt-6.2-sol` → `xhigh`,
+    `gpt-6.1-sol` → `xhigh`, `gpt-5.6-luna` → `max`, `gpt-6-luna` → `max`. A
+    model outside the table fails with `codex_model_unknown` before a job
+    exists; passing `codex_model` to another backend fails with
+    `codex_model_backend`.
+  - The job saves the chosen model and effort. Every round's launch, command
+    line, and native verification use the saved values, and revisions keep the
+    first round's profile. Status and receipts report `codex_model` and
+    `codex_effort`.
+  - The default moved from `gpt-6-sol` to `gpt-6.1-sol` on 2026-09-30, and to
+    `gpt-6.2-sol` on 2026-11-18. `gpt-6.1-sol` stays in the table, so jobs
+    saved on it can still be revised. A job saved on `gpt-6-sol` is refused at
+    revision with `codex_profile`; dispatch a new job instead.
+  - Both luna slugs are listed because a Codex model-migration notice maps
+    `gpt-5.6-luna` to `gpt-6-luna`, and the older slug may leave the catalog.
+    Jobs are never migrated automatically: if the catalog no longer offers the
+    chosen model, the round fails with `codex_model_missing`.
 - The default executable is the runtime bundled with the ChatGPT desktop app,
-  `/Applications/ChatGPT.app/Contents/Resources/codex`, which is the same
-  runtime the app's own threads use. Without it, the adapter uses `codex` on
-  `PATH`. `--codex-bin` overrides both. On the 2026-09-23 validation machine,
-  standalone CLI 0.154.0 had no `gpt-6-sol` in its catalog and the service
-  rejected the request. Desktop runtime 0.155.0-alpha.9.2 and standalone CLI
-  0.156.0 both offered the model.
+  which is the same runtime the app's own threads use and updates with the app.
+  The adapter tries, in order:
+  `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`
+  (current app builds), `/Applications/ChatGPT.app/Contents/Resources/codex`
+  (older builds), then `codex` on `PATH`. `--codex-bin` overrides all three.
+  Current builds also ship a shell launcher at `codex-cli/bin/codex`; it is not
+  used, because process identity is verified against the executable path.
+  When the app moved its runtime into `codex-cli/`, the older location
+  disappeared and lookup silently fell back to a standalone CLI whose catalog
+  lagged the app's. A standalone CLI can still be selected with `--codex-bin`.
 - Before every round the adapter checks `--version` and the options that
   `exec` and `exec resume` need. It also requires `codex debug models` to list
-  `gpt-6-sol` with `xhigh`. Otherwise the round fails with
-  `codex_incompatible` or `codex_model_missing`.
+  the job's model with that profile's effort in `supported_reasoning_levels`.
+  Otherwise the round fails with `codex_incompatible` or `codex_model_missing`.
+  On 2026-11-18 the desktop runtime 0.169.0-alpha.11.1 listed `gpt-6.2-sol`
+  with efforts from `low` to `ultra`.
 - The existing Codex login under `CODEX_HOME` (default `~/.codex`) is reused;
   `config.toml` is never edited. The job records `CODEX_HOME`, and a later
   change makes revisions fail with `codex_home_changed`.
@@ -31,9 +56,12 @@ First round:
 
 ```text
 codex exec --json --ignore-user-config --ignore-rules --skip-git-repo-check \
-  -m gpt-6-sol -c model_reasoning_effort="xhigh" -c approval_policy="never" \
+  -m <model> -c model_reasoning_effort="<effort>" -c approval_policy="never" \
   -c sandbox_mode="<read-only|workspace-write>" -o <round-dir>/codex-last-message.txt -C <cwd> -
 ```
+
+`<model>` and `<effort>` come from the job's saved profile: `gpt-6.2-sol` /
+`xhigh` by default.
 
 The prompt arrives on stdin behind a per-round marker,
 `[codex-delegate:<run_token>]`. Revisions run `codex exec resume <same options>
@@ -52,6 +80,32 @@ sandbox is selected with `-c sandbox_mode`.
 - `CODEX_THREAD_ID` and `CODEX_SQLITE_HOME` are removed from the child
   environment, so a coordinating Codex task's identity and state database do
   not leak into the worker.
+
+## Fast tier (`codex_fast`)
+
+Fast is the optional `service_tier="priority"`. It is off by default, so
+existing dispatches keep the standard tier. MCP `delegate_start` with
+`backend="codex", codex_fast=true`, or CLI `start --backend codex
+--codex-fast`, turns it on for that job only; any other backend rejects the
+option with `codex_fast_backend`. The job saves the choice, revisions keep it
+and cannot switch it, and status and receipts report `codex_fast`. Both the
+first round and `exec resume` add `-c service_tier="priority"`.
+
+The same `codex debug models` catalog read checks the tier: the job model's
+`service_tiers` must contain `id="priority"`, otherwise the request fails with
+`codex_fast_unavailable` before a job exists. Catalogs describe the tier
+differently per model; on 2026-11-18 `gpt-6.2-sol` listed it as "2x speed,
+increased usage", so it can draw more usage. That catalog also lists an
+`ultrafast` tier for `gpt-6.2-sol`, which the adapter does not use.
+
+When a tier is not advertised for the model, `codex exec` still exits 0 but
+emits an `item.completed` of `type="error"` saying the tier is "not advertised"
+and will be omitted from requests. A Fast round with that warning records
+`service_tier_unverified` and goes to `needs_attention` instead of
+`awaiting_review`. Without it, `codex-native.json` records
+`service_tier: "priority"` (or `null` when Fast is off). The `codex exec`
+rollout does not record the tier, so this is based on the absence of the
+omission warning, not on native proof of the tier actually served.
 
 ## Sandbox selection (`codex_tools`)
 
@@ -85,8 +139,10 @@ A round reaches `awaiting_review` only when all of the following hold:
 - the user message carrying this round's marker appears exactly once in the
   whole file, after the revision baseline, and its turn is the last turn in the
   file;
-- that turn's `turn_context` matches the requested model, effort, cwd,
-  `sandbox_policy` (including `network_access`), and `approval_policy`;
+- that turn's `turn_context` matches the job's saved model and effort, and the
+  requested cwd, `sandbox_policy` (including `network_access`), and
+  `approval_policy`; a saved model/effort outside the profile table never
+  passes;
 - the turn has `task_complete`, and its `last_agent_message` equals both the
   last streamed `agent_message` and the `-o` file;
 - a read-only round has no completed `file_change` item;

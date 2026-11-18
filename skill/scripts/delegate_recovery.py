@@ -19,6 +19,103 @@ def _identity_state(record):
     return ct.identity_state(record)
 
 
+def _historical_ps_probe_utc(pid):
+    """Read one PID/start/command observation, solely for historical recovery.
+
+    Darwin can deny PROC_PIDTBSDINFO for an unrelated system service while ps
+    still reports its birth. Pin timezone/locale; never use this coarser probe
+    to identify or signal a live child.
+    """
+    import calendar
+    from datetime import datetime
+    import os
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            ["/bin/ps", "-ww", "-p", str(pid), "-o", "pid=,lstart=,command="],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=5,
+            env={**os.environ, "TZ": "UTC0", "LC_ALL": "C"},
+        )
+        if proc.returncode != 0:
+            return None
+        fields = proc.stdout.decode("utf-8", "strict").strip().split(None, 6)
+        if len(fields) != 7 or int(fields[0]) != pid or not fields[6]:
+            return None
+        started = datetime.strptime(" ".join(fields[1:6]), "%a %b %d %H:%M:%S %Y")
+        return {"birth_us": calendar.timegm(started.timetuple()) * 1000000,
+                "command": fields[6]}
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+        return None
+
+
+def _finished_historical_pid_reused(round_record, identity, current_index):
+    """Prove only an already-finished historical identity has been replaced.
+
+    clawd-on-desk recovery leases also bind a PID to its start identity. Here
+    we additionally require a finalized earlier round with a recorded exit,
+    two stable probes, a later start time, and absence of the old run token.
+    For Darwin identities the replacement must also start strictly after the
+    recorded finish, using UTC and retaining the saved microsecond precision.
+    Command mismatch alone, unreadable/unstable probes and current/unfinished
+    rounds remain blockers. Never signal or edit history.
+    """
+    from datetime import datetime
+    from delegate_process import ps_probe
+
+    index = round_record.get("round")
+    if (type(index) is not int or type(current_index) is not int or index >= current_index
+            or round_record.get("finalized") is not True
+            or type(round_record.get("exit_code")) is not int
+            or not round_record.get("finished_at")
+            or round_record.get("claude_launch_pending")
+            or not isinstance(identity, dict)
+            or identity.get("identity_verified") is not True):
+        return False
+    pid, token, started = (identity.get(k) for k in ("pid", "run_token", "lstart"))
+    if type(pid) is not int or pid <= 1 or not isinstance(token, str) or not token:
+        return False
+    if identity.get("identity_method") == "darwin_proc":
+        from datetime import timezone
+        saved = identity.get("kernel")
+        if not isinstance(saved, dict):
+            return False
+        birth = saved.get("birth_us")
+        if type(birth) is not int or birth <= 0:
+            return False
+        try:
+            finished = datetime.fromisoformat(round_record["finished_at"].replace("Z", "+00:00"))
+            if finished.tzinfo is None:
+                return False
+            origin = datetime(1970, 1, 1, tzinfo=timezone.utc)
+            delta = finished - origin
+            finished_us = (delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds
+            if finished_us < birth:
+                return False
+            first, second = _historical_ps_probe_utc(pid), _historical_ps_probe_utc(pid)
+            return bool(first and first == second
+                        and type(first.get("birth_us")) is int
+                        and first["birth_us"] > finished_us
+                        and isinstance(first.get("command"), str) and first["command"]
+                        and token not in first["command"])
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return False
+    if identity.get("identity_method") is not None or not isinstance(started, str) or not started:
+        return False
+    try:
+        first = ps_probe(pid)
+        second = ps_probe(pid)
+        if (not first or first != second or not isinstance(first.get("command"), str)
+                or not first["command"] or token in first["command"]):
+            return False
+        previous_start = datetime.strptime(" ".join(started.split()), "%a %b %d %H:%M:%S %Y")
+        current_start = datetime.strptime(" ".join(first["lstart"].split()), "%a %b %d %H:%M:%S %Y")
+        return current_start > previous_start
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def live_blockers(job, allow_idle_sdk=False):
     """Everything that must be provably gone before a new round may launch.
 
@@ -28,6 +125,7 @@ def live_blockers(job, allow_idle_sdk=False):
     """
     import claude_task as ct
     blockers = []
+    current_index, _ = current_round(job)
     idle_sdk = (allow_idle_sdk and job.get("transport") == "sdk"
                 and job.get("phase") == ct.PHASE_AWAITING_REVIEW
                 and current_round(job)[1].get("finalized")
@@ -37,6 +135,10 @@ def live_blockers(job, allow_idle_sdk=False):
             state = _identity_state(record.get(name))
             if (idle_sdk and state == "alive"
                     and record.get(name) == job.get("sdk_" + name)):
+                continue
+            if ((state == "mismatch" or (state == "unverifiable"
+                                        and (record.get(name) or {}).get("identity_method") == "darwin_proc"))
+                    and _finished_historical_pid_reused(record, record.get(name), current_index)):
                 continue
             if state not in STATE_GONE:
                 blockers.append(

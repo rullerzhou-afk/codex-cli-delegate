@@ -49,7 +49,9 @@ Claude SDK 续接偶尔会在会话记录中加入 `No response requested.`。�
 python3 <script> revalidate <job_id> --expected-round <当前轮次> --expected-stream-sha256 <原轮次保存的stdout摘要>
 ```
 
-此操作不调用模型、不增加返工次数、不改基线或原始日志，也不自动验收。它要求原模型/session 与退出证据已通过、所有记录进程确认退出、原结束时 stdout 封条及任务书完整；只在占位识别和全部校验通过后转为 `awaiting_review`。旧 verification、阶段、状态和新核验结果保留在 `revalidations`。新增 transcript 摘要明确标为 `revalidation_time_only`，不补称结束时已封存。失败仍保留失败状态。
+占位识别同时支持 `sdk-cli` 与 `sdk-py` 两种已观察到的入口标记；仍要求准确正文、零 token、非 API error，以及当前真实模型回复与原始流的逐条绑定，不排除一般 synthetic 响应。SDK 任务可从 `needs_attention` 复核，但必须已经保存成功的原生 `sdk_result`；原 `exit_code=null` 保持不变，不补造进程退出。旧 CLI 路径仍要求原始 `exit_code=0`。两条路径均要求所有已记录进程确认退出，复核不调用模型。
+
+此操作不调用模型、不增加返工次数、不改基线或原始日志，也不自动验收。它要求原模型/session 与各自完成边界证据已通过（CLI 退出 0；SDK 成功 result）、所有记录进程确认退出、原结束时 stdout 封条及任务书完整；只在占位识别和全部校验通过后转为 `awaiting_review`。旧 verification、阶段、状态和新核验结果保留在 `revalidations`。新增 transcript 摘要明确标为 `revalidation_time_only`，不补称结束时已封存。失败仍保留失败状态。
 
 成功后导出到新的 evidence 目录，保留旧失败导出和待验收包；重新完成独立 review，再用新目录调用 `accept`。验收还会检查原流、任务书和重核验时的 transcript 摘要是否保持一致。此路径只处理已定位的 CLI 占位误判，不恢复超时、失败结果、未知进程、降档或身份缺失。
 

@@ -1,4 +1,9 @@
-"""Codex CLI adapter for the fixed gpt-6-sol / xhigh route.
+"""Codex CLI adapter for fixed per-model profiles (default gpt-6.2-sol / xhigh).
+
+Each selectable model carries exactly one effort (``PROFILES``), so every route
+is still a fixed, verified profile. A job saves the chosen model and effort, and
+every round (including revisions) is launched and verified against those saved
+values; an unknown model is refused before a job exists, with no fallback.
 
 Each round runs ``codex exec --json`` once; revisions run ``codex exec resume``
 on the saved native thread, so corrections keep the same context. The prompt
@@ -27,12 +32,27 @@ from kimi_backend import error
 from pi_backend import digest_prefix, rows
 from tool_catalog import select
 
-MODEL = "gpt-6-sol"
+# Selectable model -> its one fixed effort. gpt-5.6-luna may later leave the
+# catalog (the user's config maps it to gpt-6-luna), so both luna slugs are
+# listed; jobs are never migrated between them automatically. gpt-6.1-sol was
+# the default until 2026-11-18 and stays selectable, so jobs started on it can
+# still be revised on the model they were saved with.
+PROFILES = {"gpt-6.2-sol": "xhigh", "gpt-6.1-sol": "xhigh", "gpt-5.6-luna": "max", "gpt-6-luna": "max"}
+# The default profile; kept as literals (equal to PROFILES[MODEL]) for the
+# policy check that ties the SKILL.md route table to these constants.
+MODEL = "gpt-6.2-sol"
 EFFORT = "xhigh"
 APPROVAL = "never"
 # The desktop app ships the runtime its own threads use, so it offers the same
-# models as the app; a standalone CLI can lag (0.154.0 cannot run gpt-6-sol).
-APP_BINARY = "/Applications/ChatGPT.app/Contents/Resources/codex"
+# models as the app; a standalone CLI can lag (0.156.0 does not list gpt-6.1-sol).
+# Newer app builds keep the runtime in a nested bundle and leave only a shell
+# launcher at codex-cli/bin/codex. Process identity is checked against the
+# executable path, so the real binary is listed, not the launcher. The older
+# location stays as a fallback for app builds that still use it.
+APP_BINARIES = (
+    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+    "/Applications/ChatGPT.app/Contents/Resources/codex",
+)
 EXEC_FLAGS = ("json", "ignore-user-config", "ignore-rules", "skip-git-repo-check",
               "output-last-message", "model", "config", "enable", "cd")
 RESUME_FLAGS = EXEC_FLAGS[:-1]
@@ -41,6 +61,14 @@ THREAD_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 # Codex flushes the rollout as the turn ends; allow a short settle after exit.
 NATIVE_SETTLE_SECONDS = 5.0
+
+
+def default_binary():
+    """The ChatGPT app's bundled runtime when it has one, else the codex on PATH."""
+    for candidate in APP_BINARIES:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return shutil.which("codex")
 
 
 def probe(binary, *args, merge_stderr=True):
@@ -58,8 +86,17 @@ def help_flags(binary, *command):
     return set(re.findall(r"(?<![\w-])--([a-z][a-z0-9-]*)\b", text))
 
 
-def supports_profile(binary):
-    """True when this CLI's own model catalog offers MODEL at EFFORT."""
+def resolve_profile(model=None):
+    """The (model, effort) profile for a requested model; None selects the default."""
+    chosen = MODEL if model is None else model
+    if not isinstance(chosen, str) or chosen not in PROFILES:
+        error("codex_model_unknown", "Codex model must be one of " + ", ".join(PROFILES)
+              + "; no fallback is allowed")
+    return chosen, PROFILES[chosen]
+
+
+def supports_profile(binary, codex_fast=False, model=MODEL, effort=EFFORT):
+    """Check one profile and the optional Fast tier from one model catalog."""
     try:
         catalog = json.loads(probe(binary, "debug", "models", merge_stderr=False))
     except ValueError:
@@ -68,9 +105,14 @@ def supports_profile(binary):
     if not isinstance(models, list):
         error("codex_probe", "Codex returned an invalid model catalog")
     for entry in models:
-        if isinstance(entry, dict) and entry.get("slug") == MODEL:
-            return any(isinstance(level, dict) and level.get("effort") == EFFORT
-                       for level in entry.get("supported_reasoning_levels") or [])
+        if isinstance(entry, dict) and entry.get("slug") == model:
+            supported = any(isinstance(level, dict) and level.get("effort") == effort
+                            for level in entry.get("supported_reasoning_levels") or [])
+            if supported and codex_fast and not any(
+                    isinstance(tier, dict) and tier.get("id") == "priority"
+                    for tier in entry.get("service_tiers") or []):
+                error("codex_fast_unavailable", model + " does not advertise the priority service tier")
+            return supported
     return False
 
 
@@ -92,8 +134,9 @@ def sandbox_mode(tools):
     return "workspace-write" if "write" in tools else "read-only"
 
 
-def prepare(explicit, requested_tools, allow_rules):
+def prepare(explicit, requested_tools, allow_rules, codex_fast=False, model=None):
     """Validate the CLI, its catalog for the exact profile, and the sandbox selection."""
+    model, effort = resolve_profile(model)
     chosen = select("codex", requested_tools)
     if "network" in chosen and "write" not in chosen:
         error("codex_tools", "Codex network access requires write (the workspace-write sandbox)")
@@ -102,7 +145,7 @@ def prepare(explicit, requested_tools, allow_rules):
         error("codex_platform", "Codex process identity is currently verified on macOS only")
     if allow_rules:
         error("codex_permissions", "Claude allow rules are not Codex rules; use --codex-tool")
-    binary = explicit or (APP_BINARY if os.access(APP_BINARY, os.X_OK) else shutil.which("codex"))
+    binary = explicit or default_binary()
     if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
         error("codex_missing", "Codex CLI not found; provide --codex-bin")
     binary = os.path.realpath(binary)
@@ -114,14 +157,15 @@ def prepare(explicit, requested_tools, allow_rules):
         if missing:
             error("codex_incompatible", "codex " + " ".join(command) + " is missing required options: "
                   + ", ".join("--" + flag for flag in missing))
-    if not supports_profile(binary):
-        error("codex_model_missing", version + " does not offer " + MODEL + " at " + EFFORT
+    if not supports_profile(binary, codex_fast=codex_fast, model=model, effort=effort):
+        error("codex_model_missing", version + " does not offer " + model + " at " + effort
               + " effort; update Codex or pass --codex-bin. No fallback is allowed")
     home = codex_home()
     return dict(
         codex_bin=binary,
         codex_home=home,
         codex_tools=chosen,
+        codex_fast=bool(codex_fast),
         codex_version=version,
         codex_system_proxy=system_proxy(home),
         codex_compatibility=dict(cli_options="checked", model_catalog="checked",
@@ -152,16 +196,22 @@ def baseline(job):
     return [dict(path=str(path), size=size, sha256=digest_prefix(path, size))], "ok"
 
 
+def saved_profile_ok(job):
+    model = job.get("model")
+    return isinstance(model, str) and model in PROFILES and job.get("effort") == PROFILES[model]
+
+
 def require_profile(job):
-    if job.get("model") != MODEL or job.get("effort") != EFFORT:
-        error("codex_profile", "Saved Codex model/effort differs from the fixed verified profile")
+    if not saved_profile_ok(job):
+        error("codex_profile", "Saved Codex model/effort is not one of the fixed verified profiles")
 
 
 def setup(job, record, resume, prompt_file, directory):
     from claude_task import atomic_write_bytes
 
     require_profile(job)
-    actual = prepare(job["codex_bin"], job["codex_tools"], [])
+    actual = prepare(job["codex_bin"], job["codex_tools"], [], codex_fast=job.get("codex_fast", False),
+                     model=job["model"])
     if actual["codex_home"] != job["codex_home"]:
         error("codex_home_changed", "CODEX_HOME differs from the one holding this job's thread")
     for key in ("codex_version", "codex_compatibility", "codex_system_proxy"):
@@ -174,7 +224,7 @@ def setup(job, record, resume, prompt_file, directory):
     atomic_write_bytes(str(prompt), marker.encode() + Path(prompt_file).read_bytes())
     options = [
         "--json", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-        "-m", MODEL, "-c", 'model_reasoning_effort="%s"' % EFFORT,
+        "-m", job["model"], "-c", 'model_reasoning_effort="%s"' % job["effort"],
         "-c", 'approval_policy="%s"' % APPROVAL,
         "-c", 'sandbox_mode="%s"' % sandbox_mode(job["codex_tools"]),
         "-o", str(directory / "codex-last-message.txt"),
@@ -183,6 +233,8 @@ def setup(job, record, resume, prompt_file, directory):
         options += ["-c", "sandbox_workspace_write.network_access=true"]
     if job["codex_system_proxy"]:
         options += ["--enable", "respect_system_proxy", "-c", "suppress_unstable_features_warning=true"]
+    if job.get("codex_fast"):
+        options += ["-c", 'service_tier="priority"']
     if resume:
         argv = [job["codex_bin"], "exec", "resume", *options, job["session_id"], "-"]
     else:
@@ -346,6 +398,9 @@ def verify(job, record, stdout_path, exit_code):
     native_path = None
     marker = "[codex-delegate:" + record["run_token"] + "]"
     tools = job.get("codex_tools") or ["read"]
+    # Verify against the profile this job saved; a damaged record never verifies.
+    profile_ok = saved_profile_ok(job)
+    want_model, want_effort = job.get("model"), job.get("effort")
     try:
         stream = rows(stdout_path)
         starts = [row for row in stream if row.get("type") == "thread.started"]
@@ -365,6 +420,11 @@ def verify(job, record, stdout_path, exit_code):
             reasons.append("native_completion_missing")
         items = [row["item"] for row in stream
                  if row.get("type") == "item.completed" and isinstance(row.get("item"), dict)]
+        if job.get("codex_fast") and any(
+                item.get("type") == "error" and isinstance(item.get("message"), str)
+                and "service tier" in item["message"].lower()
+                and "not advertised" in item["message"].lower() for item in items):
+            reasons.append("service_tier_unverified")
         messages = [item["text"] for item in items
                     if item.get("type") == "agent_message" and isinstance(item.get("text"), str)]
         agent_messages = len(messages)
@@ -411,9 +471,9 @@ def verify(job, record, stdout_path, exit_code):
         context_cwd = context.get("cwd")
         if not isinstance(context_cwd, str) or os.path.realpath(context_cwd) != job["cwd"]:
             raise ValueError("native turn cwd mismatch")
-        if model != MODEL:
+        if not profile_ok or model != want_model:
             reasons.append("model_unverified")
-        if effort != EFFORT:
+        if not profile_ok or effort != want_effort:
             reasons.append("effort_unverified")
         policy = context.get("sandbox_policy") if isinstance(context.get("sandbox_policy"), dict) else {}
         network = policy.get("network_access")
@@ -440,13 +500,16 @@ def verify(job, record, stdout_path, exit_code):
             if report != streamed or (written is not None and written.rstrip("\n") != report.rstrip("\n")):
                 reasons.append("final_report_mismatch")
         limits = rate_limit_summary(turn["rate_limits"])
-        model_ok = model == MODEL and isinstance(complete, dict)
-        effort_ok = effort == EFFORT and isinstance(complete, dict)
+        model_ok = model == want_model and isinstance(complete, dict)
+        effort_ok = effort == want_effort and isinstance(complete, dict)
         session_ok = True
         write_json(str(Path(stdout_path).parent / "codex-native.json"), dict(
             thread_id=thread, rollout=str(native_path), turn_id=marked[0], marker=marker,
             cwd=job["cwd"], model=model, effort=effort, sandbox=policy.get("type"),
             network_access=network, approval=context.get("approval_policy"),
+            # exec rollout does not record the tier; absence of an omission warning
+            # in this round's JSON stream is the available evidence for Fast.
+            service_tier="priority" if job.get("codex_fast") and "service_tier_unverified" not in reasons else None,
             observed_tools=observed, rate_limits=limits, report=report,
         ))
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:

@@ -128,7 +128,10 @@ should switch on `error`, not on `message`.
 | `sdk_missing`, `sdk_unavailable`, `sdk_version`, `sdk_identity`, `sdk_missing_result`, `sdk_close_incomplete`, `sdk_scope_changed` | SDK transport preflight, identity, result, or scope problems |
 | `kimi_platform`, `kimi_permissions`, `kimi_missing`, `kimi_effort_config`, `kimi_hooks_missing`, `kimi_session_missing`, `kimi_session_ambiguous` | Kimi CLI adapter preflight, permissions, hooks, and resume failures |
 | `opencode_platform`, `opencode_permissions`, `opencode_missing`, `opencode_probe`, `opencode_incompatible`, `opencode_session_missing` | OpenCode CLI adapter preflight, probe, compatibility, and resume failures |
-| `pi_platform`, `pi_permissions`, `pi_missing`, `pi_probe`, `pi_incompatible`, `pi_auth`, `pi_model_missing`, `pi_profile`, `pi_session_missing` | Pi platform/process identity, tools, executable, capability, OpenRouter auth/model, fixed profile, and native-session failures |
+| `pi_platform`, `pi_permissions`, `pi_missing`, `pi_probe`, `pi_incompatible`, `pi_auth`, `pi_model_missing`, `pi_profile`, `pi_session_missing` | Pi platform/process identity, tools, executable, capability, provider auth/model (including thinking support for a reasoning profile), saved profile, and native-session failures |
+| `codex_fast_backend`, `codex_fast_unavailable` | Fast was requested for a backend other than Codex, or the job's Codex model does not advertise the priority service tier |
+| `codex_model_backend`, `codex_model_unknown` | `codex_model` was given for a backend other than Codex, or names a model outside the fixed profile table; both are refused before a job exists |
+| `pi_model_backend`, `pi_model_unknown` | `pi_model` was given for a backend other than Pi, or names a model outside the fixed Pi profile table; both are refused before a job exists |
 | `claim_consumed`, `stale_worker`, `stopped_before_launch` | Private worker claim/round guarding |
 | `request_conflict` | A `request_id` was reused with different inputs |
 | `bad_notification`, `notification_closed`, `notification_identity`, `notification_spawn_failed`, `notification_start_timeout`, `notification_unsupported` | Notification validation, watcher lifecycle, and platform support |
@@ -154,7 +157,16 @@ Process-level failures that are not `CliError`: `os_error` (unexpected OSError),
 `pi_compatibility`, and Codex's `codex_tools`, `codex_bin`, `codex_home`,
 `codex_version`, `codex_system_proxy`, and `codex_compatibility`. The additive
 `codex_tools` MCP input appears in request digests only for Codex requests, so
-retries of existing requests keep their digests.
+retries of existing requests keep their digests; `codex_fast`, `codex_model`
+and `pi_model` enter the digest only when given. Codex jobs also persist the
+optional `codex_fast` flag; absence is read as `false` for existing jobs. A
+Codex job's `model` and `effort` hold one entry of `codex_backend.PROFILES`
+(default `gpt-6.2-sol` / `xhigh`; `gpt-6.1-sol` also runs at `xhigh`;
+`gpt-5.6-luna` and `gpt-6-luna` run at `max`); revisions and native
+verification use these saved values, never the module default. A Pi job's
+`model` and `effort` likewise hold one entry of `pi_backend.PROFILES` (default
+`openrouter/stealth/union-alpha` / `off`; `xai/grok-4.7` runs at `xhigh`), and
+its provider and Pi model id come from that saved entry.
 
 Each entry in `rounds` begins as `claude_task.new_round(...)` and gains
 lifecycle fields as it runs. Current round fields include: `round`, `kind`,

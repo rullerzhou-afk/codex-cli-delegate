@@ -365,6 +365,9 @@ class MCPProtocol(unittest.IsolatedAsyncioTestCase):
                     start_tool = next(t for t in tools.tools if t.name == "delegate_start")
                     self.assertIsNone(start_tool.input_schema["properties"]["timeout"].get("default"))
                     self.assertIn("pi_tools", start_tool.input_schema["properties"])
+                    self.assertIn("codex_fast", start_tool.input_schema["properties"])
+                    self.assertIn("codex_model", start_tool.input_schema["properties"])
+                    self.assertIn("pi_model", start_tool.input_schema["properties"])
                     notification = await client.call_tool("delegate_notify", {
                         "owner": "protocol-fixture", "job_id": "not-a-job", "expected_round": 0})
                     self.assertTrue(notification.is_error)
@@ -374,6 +377,31 @@ class MCPProtocol(unittest.IsolatedAsyncioTestCase):
                         "cwd": directory, "task": "test", "backend": "unsupported"})
                     self.assertTrue(bad.is_error)
                     self.assertIn("unsupported_backend", str(bad))
+                    wrong_fast = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "wrong-fast", "cwd": directory,
+                        "task": "test", "backend": "claude", "codex_fast": True})
+                    self.assertTrue(wrong_fast.is_error)
+                    self.assertEqual(wrong_fast.structured_content["error"], "codex_fast_backend")
+                    wrong_model = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "wrong-model", "cwd": directory,
+                        "task": "test", "backend": "kimi", "codex_model": "gpt-5.6-luna"})
+                    self.assertTrue(wrong_model.is_error)
+                    self.assertEqual(wrong_model.structured_content["error"], "codex_model_backend")
+                    unknown_model = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "unknown-model", "cwd": directory,
+                        "task": "test", "backend": "codex", "codex_model": "gpt-5.6-sol"})
+                    self.assertTrue(unknown_model.is_error)
+                    self.assertEqual(unknown_model.structured_content["error"], "codex_model_unknown")
+                    wrong_pi_model = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "wrong-pi-model", "cwd": directory,
+                        "task": "test", "backend": "codex", "pi_model": "xai/grok-4.7"})
+                    self.assertTrue(wrong_pi_model.is_error)
+                    self.assertEqual(wrong_pi_model.structured_content["error"], "pi_model_backend")
+                    unknown_pi_model = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "unknown-pi-model", "cwd": directory,
+                        "task": "test", "backend": "pi", "pi_model": "xai/grok-4.6"})
+                    self.assertTrue(unknown_pi_model.is_error)
+                    self.assertEqual(unknown_pi_model.structured_content["error"], "pi_model_unknown")
 
 
 if __name__ == "__main__":

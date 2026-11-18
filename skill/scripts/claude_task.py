@@ -629,7 +629,7 @@ def entry_effort(entry):
 
 # This policy recognizes one observed SDK continuation record, never generic
 # synthetic responses. The unmodified stream still rejects every synthetic turn.
-TRANSCRIPT_POLICY = "claude-cli-no-response-v1"
+TRANSCRIPT_POLICY = "claude-cli-no-response-v2"
 
 
 def message_fact(entry):
@@ -660,7 +660,7 @@ def is_cli_no_response_placeholder(entry):
         and entry.get("isApiErrorMessage") is False
         and all(entry.get(key) is None for key in ("error", "apiError", "api_error"))
         and entry.get("isSidechain") is False
-        and entry.get("entrypoint") == "sdk-cli"
+        and entry.get("entrypoint") in ("sdk-cli", "sdk-py")
         and entry_effort(entry) is None
         and valid_uuid(entry.get("uuid"))
         and valid_uuid(message.get("id"))
@@ -1185,6 +1185,9 @@ def cmd_start(ctx, args):
         "state_dir": ctx.state_dir,
         "worker_identity_verified": bool(identity.get("identity_verified")),
         "quota": quota,
+        **({"codex_fast": bool(fields.get("codex_fast", False)), "codex_model": fields.get("model"),
+            "codex_effort": fields.get("effort")} if backend == "codex" else {}),
+        **({"pi_model": fields.get("model"), "pi_effort": fields.get("effort")} if backend == "pi" else {}),
         "read_dirs": read_dirs,
         "required_files": required_files,
     }
@@ -1342,6 +1345,9 @@ def revise_transaction(ctx, args):
         "max_revisions": job["max_revisions"],
         "recovered": bool(args.recover),
         "worker_identity_verified": bool(identity.get("identity_verified")),
+        **({"codex_fast": bool(job.get("codex_fast", False)), "codex_model": job.get("model"),
+            "codex_effort": job.get("effort")} if job.get("backend") == "codex" else {}),
+        **({"pi_model": job.get("model"), "pi_effort": job.get("effort")} if job.get("backend") == "pi" else {}),
     }
 
 
@@ -1373,6 +1379,11 @@ def status_payload(ctx, job):
         "kimi_hooks": job.get("kimi_hooks"),
         "pi_tools": job.get("pi_tools"),
         "codex_tools": job.get("codex_tools"),
+        "codex_fast": bool(job.get("codex_fast", False)) if job.get("backend") == "codex" else None,
+        "codex_model": job.get("model") if job.get("backend") == "codex" else None,
+        "codex_effort": job.get("effort") if job.get("backend") == "codex" else None,
+        "pi_model": job.get("model") if job.get("backend") == "pi" else None,
+        "pi_effort": job.get("effort") if job.get("backend") == "pi" else None,
         "requested": {"model": job.get("model"), "effort": job.get("effort")},
         "verified": {
             "ok": bool(verification.get("ok")),
@@ -1629,12 +1640,23 @@ def cmd_revalidate(ctx, args):
         index, record = current_round(job)
         old = record.get("verification") or {}
         reasons = old.get("reasons") or []
-        if job.get("backend", "claude") != "claude" or job.get("phase") != PHASE_FAILED:
+        sdk = job.get("transport") == "sdk"
+        eligible_phases = (PHASE_FAILED, PHASE_NEEDS_ATTENTION) if sdk else (PHASE_FAILED,)
+        if job.get("backend", "claude") != "claude" or job.get("phase") not in eligible_phases:
             raise CliError("bad_phase", "revalidate requires a failed Claude job")
         if index != args.expected_round:
             raise CliError("stale_round", "current round differs from --expected-round")
+        # SDK completion is a successful native result, not a process exit.
+        # Recheck that same boundary below against the sealed original stream;
+        # never synthesize exit 0 to promote an SDK transport/runtime failure.
+        result = old.get("result_event") or {}
+        completed = (record.get("exit_code") is None
+                     and old.get("completion_basis") == "sdk_result"
+                     and result.get("subtype") == "success"
+                     and result.get("is_error") is False) if sdk else (
+                         type(record.get("exit_code")) is int and record["exit_code"] == 0)
         if (job.get("stop_requested") or record.get("finalized") is not True
-                or type(record.get("exit_code")) is not int or record["exit_code"] != 0
+                or not completed
                 or record.get("timed_out") or not record.get("finished_at")
                 or old.get("ok") is not False or old.get("model_verified") is not True
                 or old.get("session_ok") is not True or not reasons
@@ -1650,9 +1672,10 @@ def cmd_revalidate(ctx, args):
         stdout, before = revalidation_sources(ctx, job, record)
         if before["stdout_sha256"] != args.expected_stream_sha256:
             raise CliError("evidence_changed", "stream differs from --expected-stream-sha256")
+        options = {"sdk_boundary": True} if sdk else {}
         verification = verify_round(job, stdout, record["exit_code"],
                                     record.get("prior_assistant_uuids") or [],
-                                    record.get("baseline_status") or "unknown")
+                                    record.get("baseline_status") or "unknown", **options)
         _, after = revalidation_sources(ctx, job, record)
         if before != after:
             raise CliError("evidence_changed", "evidence changed during revalidation")
@@ -1997,10 +2020,19 @@ def build_parser():
     start.add_argument("--pi-bin", default=None, help="Pi coding-agent executable (default: which('pi'))")
     start.add_argument("--pi-tool", action="append", default=[], choices=PI_TOOLS,
                        help="Pi built-in tool allowlist, repeatable; default read/grep/find/ls; shell tools are unrestricted")
+    start.add_argument("--pi-model", default=None,
+                       help="Pi model profile; provider and thinking level are fixed per model: "
+                            "openrouter/stealth/union-alpha (default, off) or xai/grok-4.7 (xhigh). "
+                            "Unknown models are refused, no fallback")
     start.add_argument("--codex-bin", default=None,
                        help="Codex executable (default: the ChatGPT app's bundled codex, else which('codex'))")
     start.add_argument("--codex-tool", action="append", default=[], choices=CODEX_TOOLS,
                        help="Codex sandbox selection, repeatable; default read (read-only); write = workspace-write; network requires write")
+    start.add_argument("--codex-fast", action="store_true",
+                       help='Use service_tier="priority" for this Codex job (default: off)')
+    start.add_argument("--codex-model", default=None,
+                       help="Codex model profile; the effort is fixed per model: gpt-6.2-sol (default, xhigh), "
+                            "gpt-6.1-sol (xhigh), gpt-5.6-luna or gpt-6-luna (max). Unknown models are refused, no fallback")
     start.add_argument("--cwd", required=True, help="absolute work directory")
     start.add_argument("--prompt-file", required=True, help="file containing the task text")
     start.add_argument("--allow-tool", action="append", default=[], help="extra narrow permission rule, repeatable")

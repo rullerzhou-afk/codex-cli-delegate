@@ -4,6 +4,46 @@ Historical per-feature test counts live here so the README can report one
 current, unambiguous repository total. For the current total and the single
 command that produces it, see [Tests](README.md#tests).
 
+## Unreleased — Codex and Pi model profiles, Codex Fast, recovery fixes (2026-11-18)
+
+- Codex profile table: the `codex` backend defaults to `gpt-6.2-sol` /
+  `xhigh`. `codex_model` (MCP) / `--codex-model` (CLI) selects
+  `gpt-6.1-sol` / `xhigh`, `gpt-5.6-luna` / `max` or `gpt-6-luna` / `max`.
+  An unknown model fails with `codex_model_unknown` before a job exists, and
+  other backends reject the option with `codex_model_backend`. The job saves
+  its profile; preflight, launch arguments, revisions and native verification
+  use the saved values. Jobs saved on the earlier fixed `gpt-6-sol` fail at
+  revision with `codex_profile`.
+- Codex Fast: `codex_fast` / `--codex-fast` selects
+  `service_tier="priority"` for one job, off by default. The catalog must
+  advertise the tier for the job's model (`codex_fast_unavailable`), other
+  backends reject it (`codex_fast_backend`), and a round whose tier was
+  dropped records `service_tier_unverified` and goes to `needs_attention`.
+- Codex runtime lookup tries the desktop app's nested
+  `codex-cli/CodexCLI.app` binary first, then the older bundled path, then
+  `codex` on `PATH`. The shell launcher next to it is never used, because
+  process identity is checked against the executable path.
+- Pi profile table: `pi_model` / `--pi-model` selects `xai/grok-4.7` with
+  thinking `xhigh`; the default stays `openrouter/stealth/union-alpha` /
+  `off`. Errors are `pi_model_unknown` and `pi_model_backend`. Auth and model
+  preflight run per provider and require catalog thinking support for a
+  reasoning profile. Native verification accepts Pi 1.3.0's system message
+  and signed thinking parts, and fails a clamped level or another model.
+- Recovery: completed historical rounds can prove a recorded PID was reused
+  from two stable observations; current or unfinished rounds and uncertain
+  identities still block. Claude SDK rounds that failed only on the
+  placeholder-record check can be revalidated from a saved successful
+  `sdk_result`, and both observed SDK entrypoint markers (`sdk-cli`,
+  `sdk-py`) are recognized.
+- 53 Python fixture tests were added. Current aggregate: 364 Python and 34
+  JavaScript tests pass (portable 279 + 34, process identity 85).
+- Live macOS runs from a Claude Code coordinator: `gpt-6.2-sol` / `xhigh`
+  (read-only round plus same-thread revision, desktop runtime
+  0.169.0-alpha.11.1), `gpt-5.6-luna` / `max` (one read-only round), and Pi
+  1.3.0 `xai/grok-4.7` / `xhigh` (round plus revision). Fast has no recorded
+  validation run; `gpt-6-luna` and the MCP `codex_model` / `pi_model` paths
+  are covered by fixtures only.
+
 ## Unreleased — Clawd status hooks for SDK-delegated Claude
 
 - The restricted SDK transport previously inherited none of the user settings'

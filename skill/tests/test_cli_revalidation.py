@@ -85,6 +85,56 @@ class Revalidation(unittest.TestCase):
     def test_ordinary_real_stream_keeps_existing_contract(self):
         self.rows=[self.real];self.assertTrue(self.verify()['ok'])
 
+    def prepare_sdk_failure(self):
+        self.placeholder['entrypoint']='sdk-py'
+        self.job.update(transport='sdk', phase='needs_attention')
+        self.record['exit_code']=None
+        self.record['verification'].update(completion_basis='sdk_result',
+            result_event=dict(subtype='success',is_error=False))
+        self.ctx.save(self.job);self.save_transcript()
+
+    def test_sdk_py_marker_requires_same_closed_binding(self):
+        self.placeholder['entrypoint']='sdk-py'
+        self.assertTrue(self.verify()['ok'])
+        self.placeholder['message']['usage']['output_tokens']=1
+        self.assertFalse(self.verify()['ok'])
+
+    def test_sdk_result_revalidation_preserves_native_boundary(self):
+        self.prepare_sdk_failure()
+        with patch.object(c,'build_claude_argv',side_effect=AssertionError('model invocation')), \
+             patch.object(c,'launch_transaction',side_effect=AssertionError('worker invocation')):
+            v=self.revalidate()
+        self.assertTrue(v['ok'],v);self.assertFalse(v['model_invoked'])
+        j=self.ctx.load(self.jid);r=j['rounds'][0]
+        self.assertEqual(j['phase'],'awaiting_review')
+        self.assertEqual(j['current_round'],0);self.assertEqual(j['revisions_used'],3)
+        self.assertIsNone(r['exit_code'])
+        self.assertEqual(r['verification']['completion_basis'],'sdk_result')
+        self.assertEqual(r['revalidations'][0]['previous_phase'],'needs_attention')
+
+    def test_sdk_revalidation_rejects_failure_and_inconsistent_boundaries(self):
+        self.prepare_sdk_failure();original=copy.deepcopy(self.job)
+        changes=[lambda j:j.update(phase='running'),lambda j:j.update(transport='cli'),
+            lambda j:j['rounds'][0].update(exit_code=1),
+            lambda j:j['rounds'][0].update(exit_code=0),
+            lambda j:j['rounds'][0]['verification'].update(completion_basis='process_exit'),
+            lambda j:j['rounds'][0]['verification'].update(result_event={'subtype':'error','is_error':True}),
+            lambda j:j['rounds'][0]['verification'].pop('result_event')]
+        for mutate in changes:
+            j=copy.deepcopy(original);mutate(j);self.ctx.save(j)
+            with self.subTest(job=j):
+                code='bad_phase' if j['phase']=='running' or j['transport']=='cli' else 'not_revalidatable'
+                self.assert_refused_unchanged(code)
+
+    def test_sdk_revalidation_rechecks_actual_result_and_stream_seal(self):
+        self.prepare_sdk_failure()
+        self.stream_rows[-1]['is_error']=True
+        self.stdout.write_bytes(ndjson(self.stream_rows))
+        self.assert_refused_unchanged('evidence_changed')
+        self.record['evidence_sha256']['stdout']=sha(self.stdout.read_bytes())
+        self.args.expected_stream_sha256=sha(self.stdout.read_bytes());self.ctx.save(self.job)
+        self.assertFalse(self.revalidate()['ok'])
+
     def test_api_errors_and_near_match_markers_never_excluded(self):
         mutations = [
             lambda p:p.update(isApiErrorMessage=True),lambda p:p.pop('isApiErrorMessage'),
