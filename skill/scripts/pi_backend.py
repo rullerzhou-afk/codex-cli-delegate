@@ -299,7 +299,7 @@ def text_content(message):
 
 
 def verify(job, record, stdout_path, exit_code):
-    from claude_task import clip, write_json
+    from claude_task import clip, same_directory, write_json
 
     reasons, report, assistants, effective_effort = [], "", [], None
     model_ok = effort_ok = session_ok = False
@@ -315,7 +315,7 @@ def verify(job, record, stdout_path, exit_code):
         stream_cwd = sessions[0].get("cwd") if len(sessions) == 1 else None
         if (len(sessions) != 1 or sessions[0].get("id") != job["session_id"]
                 or not isinstance(stream_cwd, str) or not stream_cwd
-                or os.path.realpath(stream_cwd) != job["cwd"]):
+                or not same_directory(stream_cwd, job["cwd"])):
             raise ValueError("Pi JSON stream session mismatch")
         stdout_users = [row.get("message") or {} for row in stream
                         if row.get("type") == "message_end"
@@ -357,7 +357,7 @@ def verify(job, record, stdout_path, exit_code):
         if not full or full[0].get("type") != "session" or full[0].get("id") != job["session_id"]:
             raise ValueError("native session header mismatch")
         native_cwd = full[0].get("cwd")
-        if not isinstance(native_cwd, str) or not native_cwd or os.path.realpath(native_cwd) != job["cwd"]:
+        if not same_directory(native_cwd, job["cwd"]):
             raise ValueError("native session cwd mismatch")
 
         name = "codex-delegate:" + record["run_token"]

@@ -50,8 +50,9 @@ def reservation_key(cwd):
 
 
 def keys_conflict(a, b):
-    pa, pb = a.partition(":")[2], b.partition(":")[2]
-    return pa == pb or pa.startswith(pb.rstrip(os.sep) + os.sep) or pb.startswith(pa.rstrip(os.sep) + os.sep)
+    import claude_task as ct
+    # Keys saved before cwd used the on-disk case may differ from new keys by case only.
+    return ct.keys_path_conflict(a.partition(":")[2], b.partition(":")[2])
 
 
 def find_conflict(ctx, key, ignore_job_id=None):

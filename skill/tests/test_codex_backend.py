@@ -159,6 +159,37 @@ class CodexBackendTests(unittest.TestCase):
                 self.assertFalse(result["ok"])
                 self.assertIn(reason, " ".join(result["reasons"]))
 
+    def case_alias(self):
+        alias = self.cwd.parent / self.cwd.name.upper()
+        return alias if alias.exists() else None
+
+    def test_cwd_case_only_difference_verifies_on_case_insensitive_volume(self):
+        # Round 0 records the -C spelling; a resumed round records getcwd()'s stored case.
+        alias = self.case_alias()
+        if alias is None:
+            self.skipTest("volume is case-sensitive")
+        self.native[3]["payload"].update(cwd=str(alias))
+        self.save()
+        result = self.verify()
+        self.assertTrue(result["ok"], result["reasons"])
+        self.job["cwd"] = str(alias)
+        self.assertTrue(self.verify()["ok"])
+
+    def test_sibling_directory_cwd_still_fails(self):
+        other = self.root / "work-other"
+        other.mkdir()
+        self.native[3]["payload"].update(cwd=str(other))
+        self.save()
+        self.assertIn("native turn cwd mismatch", " ".join(self.verify()["reasons"]))
+
+    def test_validate_cwd_saves_the_stored_case(self):
+        self.assertEqual(ct.validate_cwd(str(self.cwd)), str(self.cwd))
+        alias = self.case_alias()
+        if alias is None:
+            self.skipTest("volume is case-sensitive")
+        self.assertEqual(ct.validate_cwd(str(alias)), ct.validate_cwd(str(self.cwd)))
+        self.assertEqual(ct.validate_cwd(str(alias)).rsplit(os.sep, 1)[1], "work")
+
     def test_failed_turn_and_broken_stream_fail(self):
         self.stream = [dict(type="thread.started", thread_id=THREAD), dict(type="turn.started"),
                        dict(type="error", message="boom"), dict(type="turn.failed", error=dict(message="boom"))]

@@ -113,7 +113,10 @@ class DelegateService:
             pi_backend.resolve_profile(pi_model)  # pi_model_unknown before any request or job
         if not isinstance(task, str) or not task.strip() or len(task.encode()) > ct.PROMPT_MAX_BYTES:
             raise ct.CliError("bad_task", "task must contain 1–1048576 UTF-8 bytes")
-        spec = dict(cwd=ct.validate_cwd(cwd), task=task, backend=backend,
+        ct.validate_cwd(cwd)
+        # The digest keeps realpath's spelling so a request saved before the
+        # on-disk-case change still replays; cmd_start saves the on-disk case.
+        spec = dict(cwd=os.path.realpath(cwd), task=task, backend=backend,
                     allow_tools=allow_tools or [], read_dirs=read_dirs or [], required_files=required_files or [],
                     timeout=ct.validate_timeout(timeout), max_revisions=ct.validate_max_revisions(max_revisions),
                     kimi_tools=kimi_tools or [], opencode_tools=opencode_tools or [])

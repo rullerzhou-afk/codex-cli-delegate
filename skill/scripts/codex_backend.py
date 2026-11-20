@@ -389,7 +389,7 @@ def rate_limit_summary(entry):
 
 
 def verify(job, record, stdout_path, exit_code):
-    from claude_task import clip, write_json
+    from claude_task import clip, same_directory, write_json
 
     reasons, report, thread, observed, usage, limits = [], "", None, [], {}, None
     model = effort = None
@@ -453,7 +453,7 @@ def verify(job, record, stdout_path, exit_code):
                 or meta.get("session_id") not in (None, thread)):
             raise ValueError("native session header mismatch")
         native_cwd = meta.get("cwd")
-        if not isinstance(native_cwd, str) or os.path.realpath(native_cwd) != job["cwd"]:
+        if not same_directory(native_cwd, job["cwd"]):
             raise ValueError("native session cwd mismatch")
         if meta.get("originator") != "codex_exec":
             raise ValueError("native thread was not created by codex exec")
@@ -469,7 +469,7 @@ def verify(job, record, stdout_path, exit_code):
         context = turn["context"] or {}
         model, effort = context.get("model"), context.get("effort")
         context_cwd = context.get("cwd")
-        if not isinstance(context_cwd, str) or os.path.realpath(context_cwd) != job["cwd"]:
+        if not same_directory(context_cwd, job["cwd"]):
             raise ValueError("native turn cwd mismatch")
         if not profile_ok or model != want_model:
             reasons.append("model_unverified")

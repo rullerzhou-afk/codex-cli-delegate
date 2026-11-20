@@ -306,13 +306,73 @@ class StateLock:
 # --------------------------------------------------------------------------- #
 
 
+def canonical_dir(real):
+    """Return the on-disk spelling of an existing directory where the OS reports it.
+
+    On case-insensitive macOS volumes ``realpath`` keeps the caller's case
+    ("developer"), while a child process's getcwd() reports the stored case
+    ("Developer").  Saving the stored case keeps the job, the reservation key
+    and every backend's native records in one spelling.
+    """
+    getpath = getattr(fcntl, "F_GETPATH", None)
+    if getpath is None:
+        return real
+    try:
+        fd = os.open(real, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return real
+    try:
+        raw = fcntl.fcntl(fd, getpath, bytes(1024))
+    except OSError:
+        return real
+    finally:
+        os.close(fd)
+    if not isinstance(raw, bytes):
+        return real
+    canon = os.fsdecode(raw.split(b"\0", 1)[0])
+    try:
+        return canon if os.path.isabs(canon) and os.path.samefile(canon, real) else real
+    except (OSError, ValueError):
+        return real
+
+
+def same_directory(recorded, expected):
+    """True when a backend's recorded cwd names the job's directory.
+
+    Literal realpath equality first; otherwise compare file identity, so a
+    case-only difference on a case-insensitive volume still matches while a
+    genuinely different directory never does.
+    """
+    if not all(isinstance(p, str) and os.path.isabs(p) for p in (recorded, expected)):
+        return False
+    try:
+        if not os.path.isdir(recorded):
+            return False
+        return os.path.realpath(recorded) == expected or os.path.samefile(recorded, expected)
+    except (OSError, ValueError):
+        return False
+
+
+def canonical_file(path):
+    """A file path whose parent directory uses the on-disk spelling."""
+    head, tail = os.path.split(path)
+    return os.path.join(canonical_dir(head), tail)
+
+
+def keys_path_conflict(a, b):
+    """Equal or nested directories; case-insensitive volumes compare by on-disk spelling."""
+    def nested(x, y):
+        return x == y or x.startswith(y.rstrip(os.sep) + os.sep) or y.startswith(x.rstrip(os.sep) + os.sep)
+    return nested(a, b) or nested(canonical_dir(a), canonical_dir(b))
+
+
 def validate_cwd(path):
     if not path or not os.path.isabs(path):
         raise CliError("bad_cwd", "--cwd must be an absolute path")
     real = os.path.realpath(path)
     if not os.path.isdir(real):
         raise CliError("bad_cwd", "--cwd is not an existing directory")
-    return real
+    return canonical_dir(real)
 
 
 def validate_input_file(path, what, max_bytes):
@@ -357,17 +417,23 @@ def validate_max_revisions(value):
 
 def read_access(cwd, directories, files):
     """Validate declared inputs before spending a model call; resolve symlinks."""
+    # Stored read_dirs keep realpath's spelling (an unchanged list on revise);
+    # scope checks compare on-disk spellings, so a case-only difference from
+    # the job cwd neither adds a duplicate root nor rejects a file.
     roots = []
     for value in directories or []:
-        path = validate_cwd(value)
-        if path != cwd and path not in roots:
+        validate_cwd(value)
+        path = os.path.realpath(value)
+        if canonical_dir(path) != canonical_dir(cwd) and path not in roots:
             roots.append(path)
+    scopes = [canonical_dir(root).rstrip(os.sep) + os.sep for root in [cwd] + roots]
     required = []
     for value in files or []:
         path = os.path.realpath(os.path.abspath(os.path.expanduser(value)))
         if not os.path.isfile(path) or not os.access(path, os.R_OK):
             raise CliError("required_file_unreadable", "required file is missing or unreadable", path=path)
-        if not any(path.startswith(root.rstrip(os.sep) + os.sep) for root in [cwd] + roots):
+        if not (any(path.startswith(root.rstrip(os.sep) + os.sep) for root in [cwd] + roots)
+                or any(canonical_file(path).startswith(scope) for scope in scopes)):
             raise CliError("required_file_outside_scope", "declare the authorized parent with --read-dir before launch", path=path)
         required.append(dict(path=path, bytes=os.path.getsize(path), sha256=sha256_file(path)))
     return roots, required

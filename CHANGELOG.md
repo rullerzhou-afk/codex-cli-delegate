@@ -4,6 +4,27 @@ Historical per-feature test counts live here so the README can report one
 current, unambiguous repository total. For the current total and the single
 command that produces it, see [Tests](README.md#tests).
 
+## Unreleased — cwd case no longer fails resumed rounds (2026-11-20)
+
+- On a case-insensitive macOS volume a job started with `--cwd .../projects/x`
+  saved that spelling, because `realpath` keeps the caller's case. Round 0
+  passes it to `codex exec -C` and verifies; a resumed round has no `-C`, so
+  Codex records getcwd()'s stored case (for example `.../Projects/x`) and the
+  literal comparison failed with `native turn cwd mismatch`, leaving the job
+  in `needs_attention` with its checkout reserved.
+- `validate_cwd` now saves the directory's on-disk spelling (macOS
+  `F_GETPATH`, falling back to `realpath` elsewhere).
+- The Codex and Pi cwd checks accept a recorded path that is the same
+  directory (realpath equality, else `samefile`); a different directory still
+  fails. `same_directory` requires absolute paths and an existing recorded
+  directory.
+- Compatibility with state saved before this change: checkout lock conflicts
+  also compare key paths by on-disk case, required files are scoped by
+  on-disk case, and MCP request digests keep the `realpath` spelling so a
+  retry of an earlier request still replays.
+- Add 10 Python fixtures (`test_cwd_case.py` and 3 in
+  `test_codex_backend.py`); case-only ones skip on case-sensitive volumes.
+
 ## Unreleased — Codex and Pi model profiles, Codex Fast, recovery fixes (2026-11-18)
 
 - Codex profile table: the `codex` backend defaults to `gpt-6.2-sol` /
