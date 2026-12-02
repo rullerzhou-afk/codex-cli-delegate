@@ -4,6 +4,36 @@ Historical per-feature test counts live here so the README can report one
 current, unambiguous repository total. For the current total and the single
 command that produces it, see [Tests](README.md#tests).
 
+## Unreleased — local Qoder backend (2026-12-02)
+
+- New `qoder` backend runs the local Qoder CLI (`qodercli`, international
+  edition) once per round: `--print --output-format stream-json`, the prompt
+  on stdin behind the round marker, and `--resume <session>` for revisions.
+- Fixed per-model profiles in `qoder_backend.PROFILES`: `Qwen4-Max` / `xhigh`
+  (default), `GLM-5.4`, `Step-5` and `GLM-5.3-Flash` / `high`. `qoder_model`
+  (CLI `--qoder-model`) selects one; anything else is refused with
+  `qoder_model_unknown` before a job exists. The preflight checks the CLI
+  options and that the signed-in account lists the model.
+- Delegated runs use `--permission-mode dont_ask`, `--tools` and
+  `--allowed-tools` from `qoder_tools` (default `Read`/`Glob`/`Grep`),
+  `--disallowed-tools` for the built-in MCP proxy tools, `--setting-sources ""`
+  and `--strict-mcp-config`, and a per-run settings layer that turns off
+  auto-update and AI-code statistics.
+- Qoder's own records name models by internal keys (`NATIVE_KEYS`).
+  Verification requires one init and one successful result event in one
+  session, the CLI name on the stream side, the pinned key in runtime-config,
+  transcript assistants and `modelUsage`, the applied reasoning effort, the
+  marked prompt in Qoder's transcript, and an offered tool list within the
+  selection. The round's `total_credits` is reported as `qoder_credits`.
+- MCP `delegate_start` gains `qoder_tools` and `qoder_model`; status, compact
+  receipts, evidence export and notifications know the backend.
+- Add 26 Python fixtures (`test_qoder_backend.py`) and extend the tool
+  catalog, MCP schema and error vocabulary checks.
+- Live: one read-only round per profile on qodercli 1.1.73 plus a
+  same-session revision; on 1.1.103 a Qwen4-Max round with a revision, a
+  GLM-5.3-Flash round and one round through the MCP server. All verified
+  (0.06–0.57 credits per round).
+
 ## Unreleased — cwd case no longer fails resumed rounds (2026-11-20)
 
 - On a case-insensitive macOS volume a job started with `--cwd .../projects/x`

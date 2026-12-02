@@ -35,6 +35,11 @@ It mainly serves non-Codex coordinators such as Claude Code; a coordinating
 Codex opens it only on an explicit request for a separate Codex session, never
 for a plain "do it yourself".
 
+The `qoder` backend (the local Qoder CLI) follows the same gate: open it only
+when the user names Qoder for a whole responsibility. Naming a Qoder model
+such as GLM-5.4 selects that fixed profile; only a job saved with backend
+`qoder` and that `qoder_model` satisfies the request.
+
 Neither condition alone opens the gate. Continuation and recovery of an
 external job this Skill already started are allowed resolution paths that do
 not need a new explicit request. The negative triggers below still stop a new

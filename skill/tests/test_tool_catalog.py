@@ -11,6 +11,7 @@ import codex_backend as cx
 import kimi_backend as kb
 import opencode_backend as oc
 import pi_backend as pi
+import qoder_backend as qd
 import tool_catalog as catalog
 from delegate_service import DelegateService
 
@@ -35,7 +36,7 @@ class ToolCatalogTests(unittest.TestCase):
 
     def test_same_validation_for_mcp_backend_and_cli(self):
         for backend, prepare in [('kimi', kb.prepare), ('opencode', oc.prepare), ('pi', pi.prepare),
-                                 ('codex', cx.prepare)]:
+                                 ('codex', cx.prepare), ('qoder', qd.prepare)]:
             for tools in [['MadeUp'], ['Agent'], ['mcp__unknown'], ['*'], 'Read', [None]]:
                 with self.subTest(backend=backend, tools=tools), self.assertRaises(ct.CliError):
                     prepare('/bin/echo', tools, [])
@@ -43,7 +44,8 @@ class ToolCatalogTests(unittest.TestCase):
         for backend, names in [('kimi', catalog.KIMI_TOOLS),
                                ('opencode', catalog.OPENCODE_TOOLS + tuple(catalog.OPENCODE_ALIASES)),
                                ('pi', catalog.PI_TOOLS),
-                               ('codex', catalog.CODEX_TOOLS)]:
+                               ('codex', catalog.CODEX_TOOLS),
+                               ('qoder', catalog.QODER_TOOLS)]:
             for name in names:
                 args = parser.parse_args(['start', '--cwd', '/tmp', '--prompt-file', '/tmp/task', '--backend', backend, '--'+backend+'-tool', name])
                 self.assertEqual(getattr(args, backend+'_tool'), [name])
@@ -87,6 +89,8 @@ class ToolCatalogTests(unittest.TestCase):
         self.assertEqual(info['pi']['default'], ['read', 'grep', 'find', 'ls'])
         self.assertEqual(info['codex']['default'], ['read'])
         self.assertEqual(info['codex']['supported'], ['read', 'write', 'network'])
+        self.assertEqual(info['qoder']['default'], ['Read', 'Glob', 'Grep'])
+        self.assertIn('Bash', info['qoder']['supported'])
 
     def test_pi_tools_do_not_change_existing_request_digest_shape(self):
         with tempfile.TemporaryDirectory() as root:

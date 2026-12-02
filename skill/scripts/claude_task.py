@@ -74,7 +74,7 @@ EFFORT = "max"
 BASE_ALLOWED_TOOLS = ("Read", "Glob", "Grep")
 ENABLED_TOOLS = "Read,Write,Edit,NotebookEdit,Bash,Glob,Grep"
 from tool_catalog import (CLAUDE_OPTIONAL, CODEX_TOOLS, KIMI_TOOLS, OPENCODE_TOOLS,
-                          OPENCODE_ALIASES, PI_TOOLS)
+                          OPENCODE_ALIASES, PI_TOOLS, QODER_TOOLS)
 ALLOW_RULE_TOOLS = frozenset(("Read", "Write", "Edit", "Glob", "Grep", "Bash") + CLAUDE_OPTIONAL)
 
 # Only these three variables are injected, and only into the child environment.
@@ -1254,6 +1254,7 @@ def cmd_start(ctx, args):
         **({"codex_fast": bool(fields.get("codex_fast", False)), "codex_model": fields.get("model"),
             "codex_effort": fields.get("effort")} if backend == "codex" else {}),
         **({"pi_model": fields.get("model"), "pi_effort": fields.get("effort")} if backend == "pi" else {}),
+        **({"qoder_model": fields.get("model"), "qoder_effort": fields.get("effort")} if backend == "qoder" else {}),
         "read_dirs": read_dirs,
         "required_files": required_files,
     }
@@ -1414,6 +1415,8 @@ def revise_transaction(ctx, args):
         **({"codex_fast": bool(job.get("codex_fast", False)), "codex_model": job.get("model"),
             "codex_effort": job.get("effort")} if job.get("backend") == "codex" else {}),
         **({"pi_model": job.get("model"), "pi_effort": job.get("effort")} if job.get("backend") == "pi" else {}),
+        **({"qoder_model": job.get("model"), "qoder_effort": job.get("effort")}
+           if job.get("backend") == "qoder" else {}),
     }
 
 
@@ -1450,6 +1453,9 @@ def status_payload(ctx, job):
         "codex_effort": job.get("effort") if job.get("backend") == "codex" else None,
         "pi_model": job.get("model") if job.get("backend") == "pi" else None,
         "pi_effort": job.get("effort") if job.get("backend") == "pi" else None,
+        "qoder_tools": job.get("qoder_tools"),
+        "qoder_model": job.get("model") if job.get("backend") == "qoder" else None,
+        "qoder_effort": job.get("effort") if job.get("backend") == "qoder" else None,
         "requested": {"model": job.get("model"), "effort": job.get("effort")},
         "verified": {
             "ok": bool(verification.get("ok")),
@@ -2062,7 +2068,7 @@ def worker_run(ctx, args, job_id, index, job_root, log):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="delegate.py",
-        description="Delegate rounds to Claude Code, Kimi Code, OpenCode or Pi (Codex plans and reviews).",
+        description="Delegate rounds to Claude Code, Kimi Code, OpenCode, Pi, Codex or Qoder (Codex plans and reviews).",
     )
     parser.add_argument(
         "--state-dir",
@@ -2076,7 +2082,7 @@ def build_parser():
     sub.required = True
 
     start = sub.add_parser("start", help="start a new delegated job")
-    start.add_argument("--backend", choices=("claude", "kimi", "opencode", "pi", "codex"), default="claude")
+    start.add_argument("--backend", choices=("claude", "kimi", "opencode", "pi", "codex", "qoder"), default="claude")
     start.add_argument("--transport", choices=("cli", "sdk"), default="cli", help="Claude transport; MCP uses sdk")
     start.add_argument("--opencode-bin", default=None, help="OpenCode executable")
     start.add_argument("--opencode-tool", action="append", default=[], choices=OPENCODE_TOOLS + tuple(OPENCODE_ALIASES))
@@ -2099,6 +2105,12 @@ def build_parser():
     start.add_argument("--codex-model", default=None,
                        help="Codex model profile; the effort is fixed per model: gpt-6.2-sol (default, xhigh), "
                             "gpt-6.1-sol (xhigh), gpt-5.6-luna or gpt-6-luna (max). Unknown models are refused, no fallback")
+    start.add_argument("--qoder-bin", default=None, help="Qoder CLI executable (default: which('qodercli'))")
+    start.add_argument("--qoder-tool", action="append", default=[], choices=QODER_TOOLS,
+                       help="Qoder built-in tool allowlist, repeatable; default Read/Glob/Grep; Bash grants a whole shell")
+    start.add_argument("--qoder-model", default=None,
+                       help="Qoder model profile; the effort is fixed per model: Qwen4-Max (default, xhigh), "
+                            "GLM-5.4, Step-5 or GLM-5.3-Flash (high). Unknown models are refused, no fallback")
     start.add_argument("--cwd", required=True, help="absolute work directory")
     start.add_argument("--prompt-file", required=True, help="file containing the task text")
     start.add_argument("--allow-tool", action="append", default=[], help="extra narrow permission rule, repeatable")

@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md)
 
-A community Codex skill for delegating coding and review work to **Claude Code, Kimi Code, OpenCode, Pi, and a separate Codex session**, through a local **MCP server**, with same-session revisions and independent acceptance by Codex. The skill provides operating rules; MCP provides eight delegation tools. The original CLI entry point remains available.
+A community Codex skill for delegating coding and review work to **Claude Code, Kimi Code, OpenCode, Pi, Qoder, and a separate Codex session**, through a local **MCP server**, with same-session revisions and independent acceptance by Codex. The skill provides operating rules; MCP provides eight delegation tools. The original CLI entry point remains available.
 
 It also dispatches bounded **remote Windows Codex and Kimi turns** over SSH, where Kimi can continue the same session, and observes existing Windows Codex turns. This policy-bound path and local multi-provider delegation are separate capabilities.
 
@@ -11,8 +11,9 @@ It also dispatches bounded **remote Windows Codex and Kimi turns** over SSH, whe
 - Keeps Claude Agent SDK sessions alive between revision rounds; resumes the saved native session after a worker restart.
 - Adds authorized command rules and reference inputs to the same Claude job, refreshing an idle connection automatically. Accepted jobs can be continued with their prior acceptance preserved. Long paths and commas in command rules are supported.
 - Defaults to no wall-clock termination; explicit runtime limits remain available, and old jobs can remove their limit during same-session recovery.
-- Owns jobs by Codex task, locks checkouts, and deduplicates retried MCP requests. Kimi/OpenCode/Pi/Codex retain native CLI adapters.
+- Owns jobs by Codex task, locks checkouts, and deduplicates retried MCP requests. Kimi/OpenCode/Pi/Codex/Qoder retain native CLI adapters.
 - Delegates to a separate local `codex exec` session (default `gpt-6.2-sol` / `xhigh`, other fixed profiles selectable per job) and resumes the same thread for revisions. This is mainly for non-Codex coordinators such as Claude Code; see [Codex](skill/references/codex.md).
+- Delegates to the local Qoder CLI (`qodercli`, default `Qwen4-Max` / `xhigh`, three other fixed profiles selectable per job), verifies each round against Qoder's own transcript, and reports the credits it charged; see [Qoder](skill/references/qoder.md).
 - Optionally sends macOS reminders and returns terminal results to the original Codex task for independent review, without model polling while waiting.
 - Observes hooks and structured progress without repeated model calls to check status.
 - Verifies native session, model, effort, completion, and formal output before handing work back for review.
@@ -40,15 +41,16 @@ An explicit request to dispatch to Codex or Kimi on a Windows machine uses the s
 
 | Capability | Current scope |
 | --- | --- |
-| Local Claude SDK / Kimi CLI / OpenCode CLI / Pi CLI / Codex CLI delegation | Validated on macOS; not a supported Windows local runner |
+| Local Claude SDK / Kimi CLI / OpenCode CLI / Pi CLI / Codex CLI / Qoder CLI delegation | Validated on macOS; not a supported Windows local runner |
 | Remote Codex / Kimi dispatch and Codex observation | One allowlisted macOS → Windows SSH task per checkout at a time, with Node.js, PowerShell, a finite timeout, and exact native-record verification; Kimi can revise the same session |
 | OpenCode profile | Reference CLI 1.18.30; capability-checked versions; `deepseek/deepseek-flash`, variant `high` |
 | Claude profile | `claude-opus-5-5`, effort `max`; restricted settings require CLI 2.1.248+, and the CLI must know the model (2.1.280 is the first version observed with it) |
 | Kimi profile | `kimi-code/k3-256k`, effort `max`; existing thinking settings and managed hooks required |
 | Pi profiles | OpenRouter `stealth/union-alpha`, thinking `off` (default); optional `pi_model` `xai/grok-4.7`, thinking `xhigh`; exact model/auth preflight per provider, isolated native session, extensions disabled |
 | Codex profiles | `gpt-6.2-sol`, effort `xhigh` (default); optional `codex_model` `gpt-6.1-sol` (`xhigh`), `gpt-5.6-luna` or `gpt-6-luna` (`max`); optional Fast tier; the ChatGPT desktop runtime by default, or any Codex CLI whose catalog offers the model; user config and rules not loaded; read-only sandbox by default |
+| Qoder profiles | `Qwen4-Max`, effort `xhigh` (default); optional `qoder_model` `GLM-5.4`, `Step-5` or `GLM-5.3-Flash` (`high`); qodercli 1.1.73 and 1.1.103 run live; the account must list the model; `dont_ask`, selected built-in tools only, no settings sources or MCP |
 
-Profiles are fixed and verified by the adapters. Codex and Pi offer a small table of fixed profiles chosen per job, each with one effort or thinking level; there is no arbitrary model selection and no fallback between profiles. OpenCode records the actual version and checks required CLI options before starting; a different version alone does not block execution. Native session, model, effort, and completion verification remain mandatory after each round. Passing the option check is not proof that every behavior of a new release is compatible.
+Profiles are fixed and verified by the adapters. Codex, Pi and Qoder offer a small table of fixed profiles chosen per job, each with one effort or thinking level; there is no arbitrary model selection and no fallback between profiles. OpenCode records the actual version and checks required CLI options before starting; a different version alone does not block execution. Native session, model, effort, and completion verification remain mandatory after each round. Passing the option check is not proof that every behavior of a new release is compatible.
 
 DeepSeek V4.1 Flash uses the official API name `deepseek-flash`. The provider currently routes its older V4 Flash alias to V4.1 temporarily. [Official announcement](https://deepseek.com/news/deepseek-v4-1-flash/).
 
@@ -117,7 +119,7 @@ Default OpenCode/Kimi/Pi/Codex profiles are read-only. Opting into a CLI backend
 
 Completion hooks and idle events are notifications, not proof of success. The worker checks native records at the SDK result boundary or, for CLI rounds, after process exit. SDK acceptance closes the idle connection; waiting alone makes no new model calls. Automatic task continuation is a separate opt-in notification subscription, not a consequence of waiting or receiving a hook. Closed-app and reboot recovery are not guaranteed.
 
-Quota monitoring uses Claude's native account windows. Missing or stale data remains unknown; this is not a guaranteed hard spending cap. Kimi, DeepSeek, and Pi (OpenRouter or xAI) account quotas are not monitored. Codex reports each round's native rate-limit snapshot as `quota` but does not pause dispatch.
+Quota monitoring uses Claude's native account windows. Missing or stale data remains unknown; this is not a guaranteed hard spending cap. Kimi, DeepSeek, and Pi (OpenRouter or xAI) account quotas are not monitored. Codex reports each round's native rate-limit snapshot as `quota` but does not pause dispatch. Qoder reports the credits each round charged as `qoder_credits` and does not pause dispatch.
 
 Task prompts, CLI streams, credentials, configuration, and task evidence are **not part of this repository**. Exported evidence contains visible model responses and provenance, not private reasoning; review it before sharing. Local routing and file hashes are not a defense against a malicious process running as the same user.
 
@@ -132,7 +134,7 @@ export CLAUDE_DELEGATE_PYTHON=/path/to/python3.12   # interpreter with the pinne
 
 `run_tests.py` runs every Python and JavaScript test and prints one JSON result (per-suite counts, JavaScript counts, and the exact process-identity modules included or excluded). Add `--json-out aggregate.json` to save it.
 
-Current local aggregate: **374 Python and 34 JavaScript tests pass** with fixtures. The portable split is 289 Python plus 34 JavaScript tests; the macOS process-identity split is 85 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
+Current local aggregate: **400 Python and 34 JavaScript tests pass** with fixtures. The portable split is 315 Python plus 34 JavaScript tests; the macOS process-identity split is 85 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
 
 The suite drives the public `scripts/delegate.py` and a real stdio `scripts/delegate_mcp.py`. The frozen black-box contract is described in [public contracts](docs/CONTRACTS.md) and the [freeze marker](work/skill-verification/BLACKBOX_FROZEN.md). Process-identity tests launch real detached workers and need permission to inspect local processes; CI runs portable Python/JavaScript fixtures on Linux and a separately labelled `macos-process-identity` job. That macOS job is the intended required check, but a workflow cannot enforce it: selecting it under branch protection or a ruleset is a maintainer action and is not configured or tested by this repository. Some older white-box tests still inspect `claude_task` internals and are expected to move with the remaining runtime refactor.
 
@@ -144,7 +146,7 @@ Evidence categories and unsupported claims are separated in [validation boundari
 
 Created and maintained by Ruller_Lulu. Event mapping, plugin coexistence, and exact-turn observation patterns were developed alongside [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk); that desktop application is not required.
 
-MIT licensed. See [LICENSE](LICENSE). This is an independent community project, not an official product or endorsement from OpenAI, Anthropic, Moonshot AI, DeepSeek, OpenCode, Pi, or OpenRouter.
+MIT licensed. See [LICENSE](LICENSE). This is an independent community project, not an official product or endorsement from OpenAI, Anthropic, Moonshot AI, DeepSeek, OpenCode, Pi, OpenRouter, or Qoder.
 
 Historical per-feature results and the task-continuation `reasoning_extraction`
 limit are recorded in the [changelog](CHANGELOG.md) and
@@ -171,3 +173,12 @@ One real two-round macOS smoke drove it from Claude Code with the ChatGPT deskto
 - Recovery: a completed historical round can prove that its recorded PID was reused, from two stable observations; current or unfinished rounds and uncertain process identities still block, and stop/signal checks are unchanged. Claude SDK rounds that failed only on the placeholder-record check can be revalidated from their saved successful SDK result.
 
 Live macOS runs from a Claude Code coordinator, each a read-only first round plus one same-session revision where noted: `gpt-6.2-sol` / `xhigh` (two rounds, desktop runtime 0.169.0-alpha.11.1), `gpt-5.6-luna` / `max` (one round, 0.162.0-alpha.17.2), and Pi 1.3.0 with `xai/grok-4.7` / `xhigh` (two rounds). Fast was used with `gpt-6.1-sol` in ordinary jobs but has no recorded validation run; `gpt-6-luna` and the MCP `codex_model` / `pi_model` paths are covered by fixtures only.
+
+### Qoder backend (2026-12-02)
+
+- The new `qoder` backend runs the local Qoder CLI (`qodercli`, international edition) once per round with `--print --output-format stream-json`; revisions use `--resume` on the saved session.
+- Fixed profiles: `Qwen4-Max` / `xhigh` (default), `GLM-5.4`, `Step-5` and `GLM-5.3-Flash` / `high`, chosen with `qoder_model` (MCP) or `--qoder-model` (CLI). Unknown models are refused before a job exists; the preflight checks that the signed-in account lists the model.
+- Delegated runs use `dont_ask`, offer and pre-allow only the selected built-in tools (default Read/Glob/Grep), load no settings sources or MCP servers, deny the built-in MCP proxy tools newer CLIs add, and turn off auto-update and AI-code statistics for the run.
+- Verification requires the profile's CLI name on the stream side and its internal model key in Qoder's own transcript and billing, plus the applied reasoning effort; Qoder records a null effort when a level is unsupported, so a matching level shows it was used.
+
+Live macOS runs from a Claude Code coordinator: one read-only round per profile on qodercli 1.1.73 and a same-session revision, then on 1.1.103 a Qwen4-Max round with a revision, a GLM-5.3-Flash round, and one round through the MCP server. All verified; rounds took 5–9 seconds and 0.06–0.57 credits.

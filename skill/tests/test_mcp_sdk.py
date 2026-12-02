@@ -368,6 +368,8 @@ class MCPProtocol(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("codex_fast", start_tool.input_schema["properties"])
                     self.assertIn("codex_model", start_tool.input_schema["properties"])
                     self.assertIn("pi_model", start_tool.input_schema["properties"])
+                    self.assertIn("qoder_tools", start_tool.input_schema["properties"])
+                    self.assertIn("qoder_model", start_tool.input_schema["properties"])
                     notification = await client.call_tool("delegate_notify", {
                         "owner": "protocol-fixture", "job_id": "not-a-job", "expected_round": 0})
                     self.assertTrue(notification.is_error)
@@ -402,6 +404,16 @@ class MCPProtocol(unittest.IsolatedAsyncioTestCase):
                         "task": "test", "backend": "pi", "pi_model": "xai/grok-4.6"})
                     self.assertTrue(unknown_pi_model.is_error)
                     self.assertEqual(unknown_pi_model.structured_content["error"], "pi_model_unknown")
+                    wrong_qoder_model = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "wrong-qoder-model", "cwd": directory,
+                        "task": "test", "backend": "pi", "qoder_model": "GLM-5.4"})
+                    self.assertTrue(wrong_qoder_model.is_error)
+                    self.assertEqual(wrong_qoder_model.structured_content["error"], "qoder_model_backend")
+                    unknown_qoder_model = await client.call_tool("delegate_start", {
+                        "owner": "protocol-fixture", "request_id": "unknown-qoder-model", "cwd": directory,
+                        "task": "test", "backend": "qoder", "qoder_model": "Sonus"})
+                    self.assertTrue(unknown_qoder_model.is_error)
+                    self.assertEqual(unknown_qoder_model.structured_content["error"], "qoder_model_unknown")
 
 
 if __name__ == "__main__":

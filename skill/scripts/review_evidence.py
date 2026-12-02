@@ -68,7 +68,7 @@ def inside(root, relative):
 
 
 def visible_responses(data, backend, session_id):
-    responses, offset, pi_session_headers, codex_threads = [], 0, 0, 0
+    responses, offset, pi_session_headers, codex_threads, qoder_inits = [], 0, 0, 0, 0
     for number, line in enumerate(data.splitlines(keepends=True), 1):
         if not line.endswith(b'\n'):
             raise EvidenceError('Source stream ends with an incomplete record')
@@ -90,8 +90,13 @@ def visible_responses(data, backend, session_id):
             codex_threads += 1
             if row.get('thread_id') != session_id:
                 raise EvidenceError('Codex source stream contains another thread')
+        if backend == 'qoder' and row.get('type') == 'system' and row.get('subtype') == 'init':
+            qoder_inits += 1
+            if row.get('session_id') != session_id:
+                raise EvidenceError('Qoder source stream contains another session')
         texts = []
-        if backend == 'claude' and not row.get('parent_tool_use_id'):
+        # Qoder's stream-json uses the same assistant/result shapes as Claude's.
+        if backend in ('claude', 'qoder') and not row.get('parent_tool_use_id'):
             if row.get('type') == 'assistant':
                 message = row.get('message') or {}
                 if not isinstance(message, dict) or not isinstance(message.get('content', []), list):
@@ -127,6 +132,8 @@ def visible_responses(data, backend, session_id):
         raise EvidenceError('Pi source stream must contain exactly one matching session header')
     if backend == 'codex' and codex_threads != 1:
         raise EvidenceError('Codex source stream must contain exactly one matching thread')
+    if backend == 'qoder' and qoder_inits != 1:
+        raise EvidenceError('Qoder source stream must contain exactly one matching init event')
     return responses
 
 
@@ -160,7 +167,7 @@ def round_sources(job, round_index, source_root):
                 or any(results[0].get(k) != v for k, v in verification['result_event'].items())):
             raise EvidenceError('SDK result does not match the finalized source stream')
     backend = job.get('backend', 'claude')
-    if backend not in ('claude', 'kimi', 'opencode', 'pi', 'codex'):
+    if backend not in ('claude', 'kimi', 'opencode', 'pi', 'codex', 'qoder'):
         raise EvidenceError('Unsupported backend')
     session = verification.get('native_session_id') or job.get('session_id')
     metadata = dict(job_id=job['job_id'], owner=job['owner'], backend=backend,

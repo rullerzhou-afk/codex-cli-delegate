@@ -11,6 +11,9 @@ PI_DEFAULT = ('read', 'grep', 'find', 'ls')
 # read = read-only, write = workspace-write in cwd, network = outbound access.
 CODEX_TOOLS = ('read', 'write', 'network')
 CODEX_DEFAULT = ('read',)
+# Qoder built-in tools by their CLI names; Bash grants a whole shell.
+QODER_TOOLS = ('Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'WebFetch', 'WebSearch')
+QODER_DEFAULT = ('Read', 'Glob', 'Grep')
 CLAUDE_OPTIONAL = ('WebFetch', 'WebSearch')
 
 
@@ -19,7 +22,8 @@ def select(backend, requested):
     catalogs = {'kimi': (KIMI_TOOLS, KIMI_DEFAULT),
                 'opencode': (OPENCODE_TOOLS, OPENCODE_DEFAULT),
                 'pi': (PI_TOOLS, PI_DEFAULT),
-                'codex': (CODEX_TOOLS, CODEX_DEFAULT)}
+                'codex': (CODEX_TOOLS, CODEX_DEFAULT),
+                'qoder': (QODER_TOOLS, QODER_DEFAULT)}
     try:
         supported, defaults = catalogs[backend]
     except KeyError:
@@ -46,5 +50,7 @@ def capabilities():
             'notes': 'Delegated runs disable extensions and enable only selected built-in tools. Bash and PowerShell grant a whole shell.'},
             'codex': {'default': list(CODEX_DEFAULT), 'supported': list(CODEX_TOOLS),
             'notes': 'Codex always has a sandboxed shell. read = read-only sandbox; write = workspace-write in cwd; network (requires write) allows outbound access.'},
+            'qoder': {'default': list(QODER_DEFAULT), 'supported': list(QODER_TOOLS),
+            'notes': 'Delegated runs load no settings sources or MCP servers and run in dont_ask mode with only the selected built-in tools. Bash grants a whole shell.'},
             'claude': {'media': 'Read supports images/PDF; NotebookEdit handles notebook cells.',
             'optional': list(CLAUDE_OPTIONAL), 'notes': 'Select web access with allow_tools. WebFetch may use a helper model.'}}

@@ -132,6 +132,8 @@ should switch on `error`, not on `message`.
 | `codex_fast_backend`, `codex_fast_unavailable` | Fast was requested for a backend other than Codex, or the job's Codex model does not advertise the priority service tier |
 | `codex_model_backend`, `codex_model_unknown` | `codex_model` was given for a backend other than Codex, or names a model outside the fixed profile table; both are refused before a job exists |
 | `pi_model_backend`, `pi_model_unknown` | `pi_model` was given for a backend other than Pi, or names a model outside the fixed Pi profile table; both are refused before a job exists |
+| `qoder_platform`, `qoder_permissions`, `qoder_missing`, `qoder_probe`, `qoder_incompatible`, `qoder_model_missing`, `qoder_profile`, `qoder_home_changed`, `qoder_session_missing` | Qoder platform/process identity, Claude-rule misuse, executable, CLI options, account model list, saved profile, config directory, and native-session failures |
+| `qoder_model_backend`, `qoder_model_unknown` | `qoder_model` was given for a backend other than Qoder, or names a model outside the fixed Qoder profile table; both are refused before a job exists |
 | `claim_consumed`, `stale_worker`, `stopped_before_launch` | Private worker claim/round guarding |
 | `request_conflict` | A `request_id` was reused with different inputs |
 | `bad_notification`, `notification_closed`, `notification_identity`, `notification_spawn_failed`, `notification_start_timeout`, `notification_unsupported` | Notification validation, watcher lifecycle, and platform support |
@@ -166,7 +168,12 @@ Codex job's `model` and `effort` hold one entry of `codex_backend.PROFILES`
 verification use these saved values, never the module default. A Pi job's
 `model` and `effort` likewise hold one entry of `pi_backend.PROFILES` (default
 `openrouter/stealth/union-alpha` / `off`; `xai/grok-4.7` runs at `xhigh`), and
-its provider and Pi model id come from that saved entry.
+its provider and Pi model id come from that saved entry. Qoder jobs add
+`qoder_tools`, `qoder_bin`, `qoder_runtime`, `qoder_home`, `qoder_version` and
+`qoder_compatibility`; `qoder_tools` enters request digests only for Qoder
+requests and `qoder_model` only when given. A Qoder job's `model` and `effort`
+hold one entry of `qoder_backend.PROFILES` (default `Qwen4-Max` / `xhigh`;
+`GLM-5.4`, `Step-5` and `GLM-5.3-Flash` run at `high`).
 
 Each entry in `rounds` begins as `claude_task.new_round(...)` and gains
 lifecycle fields as it runs. Current round fields include: `round`, `kind`,

@@ -38,6 +38,12 @@ class DelegateService:
         if job.get("backend") == "pi":
             data["pi_model"] = job.get("model")
             data["pi_effort"] = job.get("effort")
+        if job.get("backend") == "qoder":
+            data["qoder_model"] = job.get("model")
+            data["qoder_effort"] = job.get("effort")
+            if v.get("qoder_credits") is not None:
+                # Reported, not enforced: the credits Qoder's result event charged this round.
+                data["qoder_credits"] = v["qoder_credits"]
         if v:
             data["verified"] = {k: v.get(k) for k in
                                 ("ok", "model_verified", "effort_verified", "session_ok", "completion_basis", "reasons")}
@@ -96,9 +102,9 @@ class DelegateService:
     def start(self, owner, request_id, cwd, task, backend="claude", allow_tools=None,
               read_dirs=None, required_files=None, timeout=None, max_revisions=None,
               kimi_tools=None, opencode_tools=None, pi_tools=None, codex_tools=None, codex_fast=False,
-              codex_model=None, pi_model=None):
-        if backend not in ("claude", "kimi", "opencode", "pi", "codex"):
-            raise ct.CliError("unsupported_backend", "supported agents: claude, kimi, opencode, pi, codex")
+              codex_model=None, pi_model=None, qoder_tools=None, qoder_model=None):
+        if backend not in ("claude", "kimi", "opencode", "pi", "codex", "qoder"):
+            raise ct.CliError("unsupported_backend", "supported agents: claude, kimi, opencode, pi, codex, qoder")
         if codex_fast and backend != "codex":
             raise ct.CliError("codex_fast_backend", "codex_fast requires backend codex")
         if codex_model is not None:
@@ -111,6 +117,11 @@ class DelegateService:
                 raise ct.CliError("pi_model_backend", "pi_model requires backend pi")
             import pi_backend
             pi_backend.resolve_profile(pi_model)  # pi_model_unknown before any request or job
+        if qoder_model is not None:
+            if backend != "qoder":
+                raise ct.CliError("qoder_model_backend", "qoder_model requires backend qoder")
+            import qoder_backend
+            qoder_backend.resolve_profile(qoder_model)  # qoder_model_unknown before any request or job
         if not isinstance(task, str) or not task.strip() or len(task.encode()) > ct.PROMPT_MAX_BYTES:
             raise ct.CliError("bad_task", "task must contain 1–1048576 UTF-8 bytes")
         ct.validate_cwd(cwd)
@@ -133,6 +144,11 @@ class DelegateService:
             spec["codex_model"] = codex_model
         if pi_model is not None:
             spec["pi_model"] = pi_model
+        # Qoder fields enter only Qoder requests, so earlier digests still replay.
+        if backend == "qoder" or qoder_tools:
+            spec["qoder_tools"] = qoder_tools or []
+        if qoder_model is not None:
+            spec["qoder_model"] = qoder_model
 
         def launch(ctx, request, prompt):
             ct.atomic_write_bytes(str(prompt), task.encode())
@@ -146,7 +162,8 @@ class DelegateService:
                                    codex_tool=spec.get("codex_tools", []),
                                    codex_fast=spec.get("codex_fast", False),
                                    codex_model=spec.get("codex_model"), pi_model=spec.get("pi_model"),
-                                   request=request)
+                                   qoder_bin=None, qoder_tool=spec.get("qoder_tools", []),
+                                   qoder_model=spec.get("qoder_model"), request=request)
             return ct.cmd_start(ctx, args)
 
         return self.dispatch(owner, request_id, "start", spec, launch)

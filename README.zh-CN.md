@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-由 Codex 规划任务、通过本机 MCP 委派 Claude Code／Kimi Code／OpenCode／Pi／独立 Codex 会话执行，并独立验收结果的社区 skill。Claude 使用 Agent SDK 保持连接，返工复用同一进程，停止后仍可恢复原会话；Kimi/OpenCode/Pi/Codex 保留原生 CLI 后端。包含同会话返工、通知、完成证据核验、额度预警与中断恢复，也支持向 Windows 上的 Codex 或 Kimi 派发有界任务（Kimi 可在同一会话返工），并观察已有的 Windows Codex 轮次。
+由 Codex 规划任务、通过本机 MCP 委派 Claude Code／Kimi Code／OpenCode／Pi／Qoder／独立 Codex 会话执行，并独立验收结果的社区 skill。Claude 使用 Agent SDK 保持连接，返工复用同一进程，停止后仍可恢复原会话；Kimi/OpenCode/Pi/Codex/Qoder 保留原生 CLI 后端。包含同会话返工、通知、完成证据核验、额度预警与中断恢复，也支持向 Windows 上的 Codex 或 Kimi 派发有界任务（Kimi 可在同一会话返工），并观察已有的 Windows Codex 轮次。
 
 ## 何时委派
 
@@ -48,15 +48,15 @@ MCP 入口为 `scripts/delegate_mcp.py`，旧命令入口 `scripts/delegate.py` 
 
 - 本机多提供方委派以 macOS 为已验证平台。将文件复制到 Windows 不等于完整 Windows 本机运行时可用；Mac 向 Windows 上的 Codex 或 Kimi 进行有界 SSH 派单（以及观察 Codex 轮次）是另一项独立能力。
 - Windows 派单只允许策略白名单中的单任务。SSH 是全程保活载荷；Mac 睡眠或断网可能终止远端任务并留下部分修改，不支持脱离续跑、远程队列、多 agent 或远程 stop。
-- 默认配置：Claude `claude-opus-5-5/max`，Kimi `kimi-code/k3-256k/max`，OpenCode `deepseek/deepseek-flash/high`（V4.1 Flash 正式调用名），Pi `openrouter/stealth/union-alpha/off`，Codex `gpt-6.2-sol/xhigh`。Codex 和 Pi 另有几个固定档案可以按单选择：Codex 用 `codex_model` 选 `gpt-6.1-sol/xhigh`、`gpt-5.6-luna/max` 或 `gpt-6-luna/max`，Pi 用 `pi_model` 选 `xai/grok-4.7/xhigh`。每个模型只对应一个推理档位，模型与校验逻辑一起固定，没有任意模型选择，档案之间也不回退。
+- 默认配置：Claude `claude-opus-5-5/max`，Kimi `kimi-code/k3-256k/max`，OpenCode `deepseek/deepseek-flash/high`（V4.1 Flash 正式调用名），Pi `openrouter/stealth/union-alpha/off`，Codex `gpt-6.2-sol/xhigh`。Codex 和 Pi 另有几个固定档案可以按单选择：Codex 用 `codex_model` 选 `gpt-6.1-sol/xhigh`、`gpt-5.6-luna/max` 或 `gpt-6-luna/max`，Pi 用 `pi_model` 选 `xai/grok-4.7/xhigh`。Qoder 默认 `Qwen4-Max/xhigh`，可用 `qoder_model` 选 `GLM-5.4/high`、`Step-5/high` 或 `GLM-5.3-Flash/high`。每个模型只对应一个推理档位，模型与校验逻辑一起固定，没有任意模型选择，档案之间也不回退。
 - OpenCode 以 CLI 1.18.30 为历史实测参考，已取消精确版本白名单；启动前检查所需参数，运行后核验原生记录，版本号变化本身不拦截。Kimi 要求已有思考配置；具体见 [后端参考](skill/references/kimi.md)。
 - 默认只读的后端只有明确授权后才加入编辑或 shell。工具选择不是 OS 沙箱；Kimi/OpenCode/Pi 的 Bash 或 PowerShell 允许整个工具，不能冒充 Claude 的命令级规则。Codex 始终有沙箱内 shell，`codex_tools` 选择只读或 workspace-write 沙箱及是否联网，审批固定为 never。
 - idle 或完成 hook 不代表通过验收。SDK 在本轮原生 result 到达后检查会话、本轮、模型和正式输出，旧 CLI 则在进程退出后核验，再由 Codex 检查实际文件与测试。
-- 默认不限返工次数，保留超时和异常检查。Claude 任一可靠额度窗口达到 90% 后暂停后续派单，当前轮继续完成；数据未知时不显示为零，也不保证账户永不越线。DeepSeek、Kimi 与 Pi（OpenRouter 或 xAI）额度尚未接入；Codex 每轮在回执 `quota` 报告原生额度快照，但不暂停派单。
+- 默认不限返工次数，保留超时和异常检查。Claude 任一可靠额度窗口达到 90% 后暂停后续派单，当前轮继续完成；数据未知时不显示为零，也不保证账户永不越线。DeepSeek、Kimi 与 Pi（OpenRouter 或 xAI）额度尚未接入；Codex 每轮在回执 `quota` 报告原生额度快照，但不暂停派单；Qoder 每轮在回执 `qoder_credits` 报告实扣积分，也不暂停派单。
 - 派单和返工带稳定请求 ID，断线后原参数重试不会重复派单；等待在程序内完成，不通过模型反复查状态。验收后关闭空闲 SDK 连接并释放目录锁。
 - ACP 和 OpenCode Server 尚未实现。不承诺唤醒已经结束的 Codex 任务。任务原文、思考、账号配置、运行日志和私人测试记录不随源码发布。
 
-当前统一测试结果为 **374 项 Python 和 34 项 JavaScript 全部通过**：可移植组 289 项 Python + 34 项 JavaScript，macOS 进程身份组 85 项 Python 且无跳过。使用 [统一测试入口](run_tests.py) 可输出机器可读汇总；进程身份测试需要读取系统进程信息，受限环境中的拒绝不能当成功。具体命令见[英文 README](README.md#tests)，不会调用付费模型。
+当前统一测试结果为 **400 项 Python 和 34 项 JavaScript 全部通过**：可移植组 315 项 Python + 34 项 JavaScript，macOS 进程身份组 85 项 Python 且无跳过。使用 [统一测试入口](run_tests.py) 可输出机器可读汇总；进程身份测试需要读取系统进程信息，受限环境中的拒绝不能当成功。具体命令见[英文 README](README.md#tests)，不会调用付费模型。
 
 历史分项数量统一保留在[更新记录](CHANGELOG.md)，不再与当前总数混排。已有 macOS 真实 SDK、通知和提供方验证属于不同证据类别，不能代替其他机器、后续 CLI 版本或 CI 的验证。详见[公开合同](docs/CONTRACTS.md)和[验证边界](docs/VALIDATION.md)。
 
@@ -95,3 +95,12 @@ Kimi 默认增加 ReadMediaFile，支持图片/视频；可选 WebSearch、Fetch
 - 恢复：已完成的历史轮次可以凭两次稳定观察证明记录的 PID 已被复用；当前或未结束的轮次、身份不确定的进程仍然拦截，stop 与发信号的检查不变。只因占位记录核验失败的 Claude SDK 轮次，可以依据已保存的成功 SDK result 重新核验。
 
 真实 macOS 运行均由 Claude Code 发起：`gpt-6.2-sol` / `xhigh` 首轮只读加一轮同会话返工（桌面端运行时 0.169.0-alpha.11.1），`gpt-5.6-luna` / `max` 一轮只读（0.162.0-alpha.17.2），Pi 1.3.0 的 `xai/grok-4.7` / `xhigh` 首轮加一轮返工。Fast 在 `gpt-6.1-sol` 的日常任务里用过，但没有留下验证记录；`gpt-6-luna` 以及 MCP 的 `codex_model` / `pi_model` 通道只有模拟测试覆盖。
+
+### 本机 Qoder 后端（2026-12-02）
+
+- 新增 `qoder` 后端：调用本机 Qoder CLI（国际版 `qodercli`），每轮跑一次 `--print --output-format stream-json`，返工用 `--resume` 续接保存的会话。
+- 固定档案：默认 `Qwen4-Max` / `xhigh`，可用 MCP `qoder_model` 或 CLI `--qoder-model` 选 `GLM-5.4`、`Step-5`、`GLM-5.3-Flash`（`high`）。表外的模型在建 job 前被拒绝；启动前检查当前登录账号的模型列表里有这个模型。
+- 隔离：`dont_ask` 权限模式，只提供并预先允许所选内置工具（默认 Read/Glob/Grep），不加载任何 settings 来源和 MCP，禁掉新版 CLI 额外提供的内置 MCP 代理工具，本次运行关闭自动更新和 AI 代码统计。
+- 核验：stream 一侧要是档案的 CLI 名字，Qoder 自己的会话记录和计费一侧要是该档案的内部模型 key，并核对实际用上的推理档位；档位不受支持时 Qoder 记为空，所以档位对得上就说明真的用上了。
+
+真实 macOS 运行均由 Claude Code 发起：qodercli 1.1.73 上四个档案各一轮只读，另有一轮同会话返工；1.1.103 上 Qwen4-Max 一轮加返工、GLM-5.3-Flash 一轮，以及经 MCP 的一轮。全部核验通过，每轮 5–9 秒、0.06–0.57 credits。

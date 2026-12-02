@@ -45,6 +45,13 @@ def reject_codex_options(args):
         raise CliError("wrong_backend", "Codex options require --backend codex")
 
 
+def reject_qoder_options(args):
+    if getattr(args, "qoder_model", None) is not None:
+        raise CliError("qoder_model_backend", "--qoder-model requires --backend qoder")
+    if getattr(args, "qoder_bin", None) or getattr(args, "qoder_tool", None):
+        raise CliError("wrong_backend", "Qoder options require --backend qoder")
+
+
 def reject_pi_model(args):
     if getattr(args, "pi_model", None) is not None:
         raise CliError("pi_model_backend", "--pi-model requires --backend pi")
@@ -87,6 +94,7 @@ class Transport:
             raise CliError("wrong_backend", "Pi options require --backend pi")
         reject_pi_model(args)
         reject_codex_options(args)
+        reject_qoder_options(args)
         return {}, {}, self.new_session_id()
 
     def revision_additions(self, additions):
@@ -156,6 +164,7 @@ class ClaudeTransport(Transport):
             raise CliError("wrong_backend", "Pi options require --backend pi")
         reject_pi_model(args)
         reject_codex_options(args)
+        reject_qoder_options(args)
         from claude_quota import account_home
         claude_bin = ct.resolve_claude_bin(ctx.claude_bin_raw)
         quota = ct.quota_gate(ctx, account_home(), refresh=True)
@@ -228,6 +237,7 @@ class KimiTransport(Transport):
         if read_dirs or required_files:
             raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
         reject_codex_options(args)
+        reject_qoder_options(args)
         if os.path.getsize(prompt) > 64 * 1024:
             raise CliError("kimi_prompt_size", "Kimi prompt must be at most 64 KiB (CLI argument limit)")
         import kimi_backend
@@ -283,6 +293,7 @@ class OpenCodeTransport(Transport):
             raise CliError("wrong_backend", "Pi options require --backend pi")
         reject_pi_model(args)
         reject_codex_options(args)
+        reject_qoder_options(args)
         import opencode_backend
         fields = opencode_backend.prepare(args.opencode_bin, args.opencode_tool, args.allow_tool)
         fields.update(model=opencode_backend.MODEL, effort=opencode_backend.EFFORT, claude_bin=None,
@@ -332,6 +343,7 @@ class PiTransport(Transport):
         if getattr(args, "opencode_bin", None) or getattr(args, "opencode_tool", None):
             raise CliError("wrong_backend", "OpenCode options require --backend opencode")
         reject_codex_options(args)
+        reject_qoder_options(args)
         import pi_backend
         session_id = self.new_session_id()
         # An unknown model is refused here, before any CLI probe or job.
@@ -392,6 +404,7 @@ class CodexTransport(Transport):
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
         reject_pi_model(args)
+        reject_qoder_options(args)
         import codex_backend
         # An unknown model is refused here, before any catalog probe or job.
         model, effort = codex_backend.resolve_profile(getattr(args, "codex_model", None))
@@ -437,6 +450,67 @@ class CodexTransport(Transport):
         return codex_backend.verify(job, record, stdout_path, exit_code)
 
 
+class QoderTransport(Transport):
+    """Qoder CLI adapter: `qodercli --print` stream-json, resumed on the saved native session."""
+
+    name = "qoder"
+    native_session = True
+
+    def start_config(self, ctx, args, prompt, read_dirs, required_files):
+        if read_dirs or required_files:
+            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        if getattr(args, "kimi_bin", None) or getattr(args, "kimi_tool", None):
+            raise CliError("wrong_backend", "Kimi options require --backend kimi")
+        if getattr(args, "opencode_bin", None) or getattr(args, "opencode_tool", None):
+            raise CliError("wrong_backend", "OpenCode options require --backend opencode")
+        if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
+            raise CliError("wrong_backend", "Pi options require --backend pi")
+        reject_pi_model(args)
+        reject_codex_options(args)
+        import qoder_backend
+        # An unknown model is refused here, before any CLI probe or job.
+        model, effort = qoder_backend.resolve_profile(getattr(args, "qoder_model", None))
+        fields = qoder_backend.prepare(getattr(args, "qoder_bin", None), getattr(args, "qoder_tool", None),
+                                       args.allow_tool, model=model)
+        fields.update(model=model, effort=effort, claude_bin=None,
+                      claude_config_dir=None, claude_config_env=None)
+        return fields, {}, None
+
+    def revision_config(self, ctx, job, read_dirs, required_files):
+        if read_dirs or required_files:
+            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        import qoder_backend
+        # Revisions keep the model and effort saved by the first round.
+        qoder_backend.require_profile(job)
+        return {}
+
+    def baseline(self, job):
+        import qoder_backend
+        return qoder_backend.baseline(job)
+
+    def prepare(self, state_dir, job, record, resume, prompt_file, directory):
+        import claude_task as ct
+        import qoder_backend
+        argv, env, prompt_file = qoder_backend.setup(job, record, resume, prompt_file, directory)
+        monitor = qoder_backend.QoderMonitor(directory, job.get("session_id"), record["started_epoch"],
+                                             ct.write_json)
+        return PreparedRound(argv=argv, env=env, prompt_file=prompt_file, monitor=monitor)
+
+    def launch_stamp(self, job, stored, stored_record):
+        stored["qoder_runtime"] = job["qoder_runtime"]
+        stored["qoder_version"] = job["qoder_version"]
+        stored["qoder_compatibility"] = job["qoder_compatibility"]
+        stored_record["qoder_version"] = job["qoder_version"]
+
+    def capture_child(self, job, pid, token):
+        import kimi_backend
+        return kimi_backend.capture_identity(pid, token, job["qoder_runtime"])
+
+    def verify(self, job, record, stdout_path, exit_code):
+        import qoder_backend
+        return qoder_backend.verify(job, record, stdout_path, exit_code)
+
+
 _REGISTRY = {}
 
 
@@ -471,3 +545,4 @@ register(KimiTransport())
 register(OpenCodeTransport())
 register(PiTransport())
 register(CodexTransport())
+register(QoderTransport())
