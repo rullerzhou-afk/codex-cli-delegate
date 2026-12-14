@@ -2115,8 +2115,10 @@ def build_parser():
     start.add_argument("--cwd", required=True, help="absolute work directory")
     start.add_argument("--prompt-file", required=True, help="file containing the task text")
     start.add_argument("--allow-tool", action="append", default=[], help="extra narrow permission rule, repeatable")
-    start.add_argument("--read-dir", action="append", default=[], help="additional authorized reference directory, repeatable")
-    start.add_argument("--require-file", action="append", default=[], help="required input file to check before launch, repeatable")
+    start.add_argument("--read-dir", action="append", default=[],
+                       help="additional authorized reference directory, repeatable; Claude backend only")
+    start.add_argument("--require-file", action="append", default=[],
+                       help="required input file to check before launch, repeatable; Claude backend only")
     start.add_argument("--timeout", default=DEFAULT_TIMEOUT, help="explicit per-round seconds or unlimited (default: unlimited)")
     start.add_argument("--max-revisions", default=DEFAULT_MAX_REVISIONS, help="correction calls beyond the first; default unlimited")
 
@@ -2128,8 +2130,10 @@ def build_parser():
     revise.add_argument("--max-revisions", default=None, help="change this job's cap, including unlimited for legacy jobs")
     revise.add_argument("--allow-tool", action="append", default=[], help="add an authorized command rule to this session")
     revise.add_argument("--expected-round", type=int, default=None, help="guard the round being continued")
-    revise.add_argument("--read-dir", action="append", default=[], help="add an authorized reference directory")
-    revise.add_argument("--require-file", action="append", default=[], help="add a required input file")
+    revise.add_argument("--read-dir", action="append", default=[],
+                        help="add an authorized reference directory; Claude backend only")
+    revise.add_argument("--require-file", action="append", default=[],
+                        help="add a required input file; Claude backend only")
 
     status = sub.add_parser("status", help="compact job status")
     status.add_argument("job")

@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import claude_task as ct
+import codex_backend as cx
+import delegate_transport
 from delegate_service import DelegateService
 
 # CI marker: SDK rounds launch detached processes whose identity is observed
@@ -414,6 +416,63 @@ class MCPProtocol(unittest.IsolatedAsyncioTestCase):
                         "task": "test", "backend": "qoder", "qoder_model": "Sonus"})
                     self.assertTrue(unknown_qoder_model.is_error)
                     self.assertEqual(unknown_qoder_model.structured_content["error"], "qoder_model_unknown")
+
+    async def test_claude_only_inputs_are_documented_and_mcp_rejection_carries_retry_hint(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            cwd = root / "checkout"
+            cwd.mkdir()
+            refs = root / "references"
+            refs.mkdir()
+            (cwd / "input.txt").write_text("input")
+            # A finished codex job lets delegate_revise reach its input check.
+            owner = "inputs-owner"
+            ctx = DelegateService(directory).context(owner)
+            prompt = root / "task.md"
+            prompt.write_text("scope")
+            args = ct.build_parser().parse_args(["start", "--cwd", str(cwd), "--prompt-file", str(prompt),
+                                                 "--backend", "codex"])
+            with patch.object(cx, "prepare", return_value=dict(codex_bin="/bin/echo", codex_tools=["read"])), \
+                    patch.object(ct, "launch_transaction", return_value=dict(identity_verified=True)):
+                job = ct.cmd_start(ctx, args)["job_id"]
+            saved = ctx.load_owned(job)
+            saved["phase"] = ct.PHASE_AWAITING_REVIEW
+            saved["rounds"][0].update(status="done", finalized=True)
+            ctx.save(saved)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(Path(__file__).resolve().parents[1] / "scripts" / "delegate_mcp.py"), "--state-dir", directory])
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as client:
+                    await client.initialize()
+                    tools = await client.list_tools()
+                    for name in ("delegate_start", "delegate_revise"):
+                        description = next(t for t in tools.tools if t.name == name).description
+                        self.assertIn("read_dirs and required_files apply only to the Claude backend", description)
+                    start_call = dict(owner=owner, request_id="start-inputs", cwd=str(cwd), task="test",
+                                      backend="codex", read_dirs=[str(refs)])
+                    revise_call = dict(owner=owner, request_id="revise-inputs", job_id=job, expected_round=0,
+                                       task="test", required_files=[str(cwd / "input.txt")])
+                    for name, spec in (("delegate_start", start_call), ("delegate_revise", revise_call)):
+                        result = await client.call_tool(name, spec)
+                        self.assertTrue(result.is_error, result)
+                        data = result.structured_content
+                        self.assertEqual(data["error"], "wrong_backend")
+                        self.assertEqual(data["message"], delegate_transport.CLAUDE_ONLY_INPUTS_MESSAGE)
+                        self.assertIn("new request_id", data["hint"])
+                        self.assertIn("original request_id", data["hint"])
+                        self.assertEqual(json.loads(result.content[0].text)["hint"], data["hint"])
+                    # The same request_id with identical inputs replays the same refusal.
+                    replay = await client.call_tool("delegate_start", start_call)
+                    self.assertTrue(replay.is_error, replay)
+                    self.assertEqual(replay.structured_content["error"], "wrong_backend")
+                    # Other rejections keep their shape and carry no hint.
+                    other = await client.call_tool("delegate_start", dict(
+                        owner=owner, request_id="other", cwd=str(cwd), task="test", backend="claude", codex_fast=True))
+                    self.assertEqual(other.structured_content["error"], "codex_fast_backend")
+                    self.assertNotIn("hint", other.structured_content)
+            self.assertEqual([item["job_id"] for item in DelegateService(directory).list(owner)], [job])
 
 
 if __name__ == "__main__":

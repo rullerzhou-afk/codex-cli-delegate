@@ -4,6 +4,24 @@ Historical per-feature test counts live here so the README can report one
 current, unambiguous repository total. For the current total and the single
 command that produces it, see [Tests](README.md#tests).
 
+## Unreleased — clearer Claude-only input rejection (2026-12-14)
+
+- `read_dirs` / `required_files` (`--read-dir` / `--require-file`) still
+  apply only to the Claude backend, and other backends still refuse them with
+  `wrong_backend` before a job exists. The shared message now says so and
+  points to listing readable absolute paths in the task text; it lives in one
+  constant (`delegate_transport.CLAUDE_ONLY_INPUTS_MESSAGE`).
+- The MCP `delegate_start` and `delegate_revise` descriptions state that both
+  fields are Claude-only, and the MCP error result for this rejection adds a
+  `hint`: drop the fields and resubmit with a new `request_id`, or retry the
+  original `request_id` unchanged only when the earlier outcome is unknown.
+  The CLI message carries no hint; CLI help marks both options Claude-only.
+- Request registration is unchanged: a refused request keeps its
+  `request_id`, so changed inputs on the same ID still fail with
+  `request_conflict`.
+- Add 6 Python fixtures (5 in `test_codex_backend.py`, 1 MCP stdio fixture in
+  `test_mcp_sdk.py`).
+
 ## Unreleased — optional Codex profile: gpt-6.3-astra (2026-12-14)
 
 - `codex_model` (MCP) / `--codex-model` (CLI) also accepts `gpt-6.3-astra`

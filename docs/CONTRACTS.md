@@ -93,7 +93,8 @@ should switch on `error`, not on `message`.
 | `bad_id`, `bad_round`, `bad_task`, `bad_notes`, `bad_request_id` | Malformed identifier, round, task, notes, or request id |
 | `bad_cwd`, `bad_file`, `bad_allow_tool`, `bad_timeout`, `bad_revisions`, `bad_wait`, `bad_cursor` | Malformed option or input |
 | `bad_tools`, `unsupported_tools` | Unsupported tool selection |
-| `unsupported_backend`, `wrong_backend` | Backend mismatch, including options for the wrong backend |
+| `unsupported_backend` | Unknown backend name |
+| `wrong_backend` | Backend mismatch, including options for the wrong backend. The rejection of `read_dirs`/`required_files` on a non-Claude backend keeps this code and, in the MCP error result only, adds a `hint` explaining how to retry with a new `request_id`; the CLI error carries no hint. |
 | `no_claude` | Claude executable not found or not executable |
 | `required_file_unreadable`, `required_file_outside_scope` | Declared input cannot be read or is outside authorized scope |
 | `kimi_prompt_size` | Kimi prompt exceeds the CLI argument limit |

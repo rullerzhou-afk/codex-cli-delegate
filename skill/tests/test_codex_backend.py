@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -571,6 +573,94 @@ class CodexBackendTests(unittest.TestCase):
         with self.assertRaises(ct.CliError) as got:
             CodexTransport().start_config(None, args, "/tmp/task", [], [])
         self.assertEqual(got.exception.code, "wrong_backend")
+
+    # --- Claude-only input fields (read_dirs / required_files) ---
+
+    def test_non_claude_backends_reject_claude_only_inputs_before_any_job(self):
+        refs = self.root / "references"
+        refs.mkdir()
+        (self.cwd / "input.txt").write_text("input")
+        service = DelegateService(str(self.root / "state"), "/bin/echo")
+        for backend in ("codex", "kimi", "opencode", "pi", "qoder"):
+            for field, value in (("read_dirs", [str(refs)]),
+                                 ("required_files", [str(self.cwd / "input.txt")])):
+                with self.subTest(backend=backend, field=field), self.assertRaises(ct.CliError) as got:
+                    service.start("owner", backend + "-" + field, str(self.cwd), "scope",
+                                  backend=backend, **{field: value})
+                self.assertEqual(got.exception.code, "wrong_backend")
+                self.assertEqual(got.exception.message, delegate_transport.CLAUDE_ONLY_INPUTS_MESSAGE)
+                self.assertNotIn("request_id", got.exception.message)
+                self.assertNotIn("hint", got.exception.extra)
+        self.assertEqual(service.list("owner"), [])
+
+    def test_codex_revise_rejects_claude_only_inputs_without_a_new_round(self):
+        refs = self.root / "references"
+        refs.mkdir()
+        service = DelegateService(str(self.root / "state"), "/bin/echo")
+        ctx = service.context("owner")
+        started, _ = self.start_codex(ctx)
+        job = ctx.load_owned(started["job_id"])
+        job["phase"] = ct.PHASE_AWAITING_REVIEW
+        job["rounds"][0].update(status="done", finalized=True)
+        ctx.save(job)
+        with self.assertRaises(ct.CliError) as got:
+            service.revise("owner", "rev-inputs", started["job_id"], 0, "correction", read_dirs=[str(refs)])
+        self.assertEqual(got.exception.code, "wrong_backend")
+        self.assertEqual(got.exception.message, delegate_transport.CLAUDE_ONLY_INPUTS_MESSAGE)
+        saved = ctx.load_owned(started["job_id"])
+        self.assertEqual((saved["current_round"], len(saved["rounds"])), (0, 1))
+
+    def test_empty_and_cwd_only_inputs_do_not_trigger_the_rejection(self):
+        service = DelegateService(str(self.root / "state"), "/bin/echo")
+        other = self.root / "other-work"
+        other.mkdir()
+        fields = dict(codex_bin="/bin/echo", codex_home=str(self.home), codex_tools=["read"])
+        for request, cwd, extra in (("empty", self.cwd, {"read_dirs": [], "required_files": []}),
+                                    ("cwd-only", other, {"read_dirs": [str(other)], "required_files": []})):
+            with self.subTest(request=request), \
+                    patch.object(cx, "prepare", return_value=dict(fields)), \
+                    patch.object(ct, "launch_transaction", return_value=dict(identity_verified=True)):
+                started = service.start("owner", request, str(cwd), "scope", backend="codex", **extra)
+            job = service.context("owner").load_owned(started["job_id"])
+            self.assertEqual((job["backend"], job["read_dirs"], job["required_files"]), ("codex", [], []))
+
+    def test_rejected_inputs_request_receipt_conflicts_and_new_request_dispatches(self):
+        refs = self.root / "references"
+        refs.mkdir()
+        service = DelegateService(str(self.root / "state"), "/bin/echo")
+        with self.assertRaises(ct.CliError) as got:
+            service.start("owner", "inputs", str(self.cwd), "scope", backend="codex", read_dirs=[str(refs)])
+        self.assertEqual(got.exception.code, "wrong_backend")
+        # The refused request was registered: changed inputs on the same request_id conflict.
+        with self.assertRaises(ct.CliError) as got:
+            service.start("owner", "inputs", str(self.cwd), "scope", backend="codex")
+        self.assertEqual(got.exception.code, "request_conflict")
+        # Identical inputs on the same request_id replay the same refusal.
+        with self.assertRaises(ct.CliError) as got:
+            service.start("owner", "inputs", str(self.cwd), "scope", backend="codex", read_dirs=[str(refs)])
+        self.assertEqual(got.exception.code, "wrong_backend")
+        self.assertEqual(got.exception.message, delegate_transport.CLAUDE_ONLY_INPUTS_MESSAGE)
+        self.assertEqual(service.list("owner"), [])
+        # A new request_id without the fields dispatches normally.
+        fields = dict(codex_bin="/bin/echo", codex_home=str(self.home), codex_tools=["read"])
+        with patch.object(cx, "prepare", return_value=dict(fields)), \
+                patch.object(ct, "launch_transaction", return_value=dict(identity_verified=True)):
+            started = service.start("owner", "inputs-fixed", str(self.cwd), "read " + str(refs), backend="codex")
+        self.assertEqual([job["job_id"] for job in service.list("owner")], [started["job_id"]])
+
+    def test_cli_rejection_keeps_the_shared_text_without_request_id_hint(self):
+        prompt = self.root / "task.md"
+        prompt.write_text("scope")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = ct.main(["--state-dir", str(self.root / "cli-state"), "--owner", "owner", "start",
+                            "--cwd", str(self.cwd), "--prompt-file", str(prompt), "--backend", "codex",
+                            "--read-dir", str(self.root)])
+        self.assertEqual(code, 1)
+        body = json.loads(output.getvalue())
+        self.assertEqual(body, {"ok": False, "error": "wrong_backend",
+                                "message": delegate_transport.CLAUDE_ONLY_INPUTS_MESSAGE})
+        self.assertNotIn("request_id", output.getvalue())
 
 
     # --- Optional model profile (codex_model) ---

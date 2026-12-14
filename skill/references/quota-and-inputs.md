@@ -36,7 +36,7 @@ python3 <script> await-event <job> --after <cursor>
 python3 <script> start --cwd /absolute/review-source --prompt-file /absolute/task.md --read-dir /absolute/references --require-file /absolute/references/HANDOFF.md --require-file /absolute/review-source/main.py
 ```
 
-`--read-dir`、`--require-file` 可重复。目录和必需文件会保存到 job，返工自动沿用，也可以在 revise 时追加。预检确认真实路径、存在性、可读性、是否在声明范围内，保存字节数和 SHA-256；只传元数据，不把哈希当成 Claude 已读过文件。目录外的符号链接仍需声明其真实目标范围。没有声明的输入不能保证预检覆盖。
+`--read-dir`、`--require-file` 可重复，仅用于 Claude 后端（MCP 的 `read_dirs`、`required_files` 同样仅限 Claude）。其他后端传这两个参数会在建 job 前被 `wrong_backend` 拒绝；需要执行方读取工作目录以外的内容时，在任务文本里列出它能读到的绝对路径，并说明要读哪些内容，不要假设它一定能读到。目录和必需文件会保存到 job，返工自动沿用，也可以在 revise 时追加。预检确认真实路径、存在性、可读性、是否在声明范围内，保存字节数和 SHA-256；只传元数据，不把哈希当成 Claude 已读过文件。目录外的符号链接仍需声明其真实目标范围。没有声明的输入不能保证预检覆盖。
 
 附加目录通过 Claude 的 `--add-dir` 传入，默认编辑授权仍只覆盖主工作目录。原有明确 `--allow-tool` 规则仍会生效，不应为读取文件随意增加宽泛的写入或 Bash 权限。`--restricted` 的配置隔离、已有 hooks 和独立会话继续保留；任务书要携带适用的项目指导。
 

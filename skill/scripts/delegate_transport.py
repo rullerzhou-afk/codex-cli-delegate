@@ -36,6 +36,21 @@ class PreparedRound(NamedTuple):
     monitor: object
 
 
+#: Shared by every non-Claude adapter. The MCP layer matches on this exact
+#: text to attach its retry hint, so keep it free of request-id wording.
+CLAUDE_ONLY_INPUTS_MESSAGE = ("read_dirs/required_files (--read-dir/--require-file) apply only to the Claude "
+                              "backend; list readable absolute paths in the task text instead")
+
+
+def reject_claude_only_inputs(read_dirs, required_files):
+    if read_dirs or required_files:
+        raise CliError("wrong_backend", CLAUDE_ONLY_INPUTS_MESSAGE)
+
+
+def is_claude_only_inputs_error(exc):
+    return exc.code == "wrong_backend" and exc.message == CLAUDE_ONLY_INPUTS_MESSAGE
+
+
 def reject_codex_options(args):
     if getattr(args, "codex_fast", False):
         raise CliError("codex_fast_backend", "--codex-fast requires --backend codex")
@@ -86,8 +101,7 @@ class Transport:
         """
         if getattr(args, "opencode_bin", None) or getattr(args, "opencode_tool", None):
             raise CliError("wrong_backend", "OpenCode options require --backend opencode")
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         if getattr(args, "kimi_bin", None) or getattr(args, "kimi_tool", None):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
@@ -108,8 +122,7 @@ class Transport:
 
     def revision_config(self, ctx, job, read_dirs, required_files):
         """Validate/prepare a revision; return job fields to update."""
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         return {}
 
     def baseline(self, job):
@@ -234,8 +247,7 @@ class KimiTransport(Transport):
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
             raise CliError("wrong_backend", "Pi options require --backend pi")
         reject_pi_model(args)
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         reject_codex_options(args)
         reject_qoder_options(args)
         if os.path.getsize(prompt) > 64 * 1024:
@@ -251,8 +263,7 @@ class KimiTransport(Transport):
             raise CliError("kimi_prompt_size", "Kimi prompt must be at most 64 KiB (CLI argument limit)")
 
     def revision_config(self, ctx, job, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         import kimi_backend
         kimi_backend.require_hooks(job["kimi_home"])
         return {"kimi_hooks": True}
@@ -285,8 +296,7 @@ class OpenCodeTransport(Transport):
     native_session = True
 
     def start_config(self, ctx, args, prompt, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         if getattr(args, "kimi_bin", None) or getattr(args, "kimi_tool", None):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "pi_bin", None) or getattr(args, "pi_tool", None):
@@ -336,8 +346,7 @@ class PiTransport(Transport):
         return str(uuid.uuid4())
 
     def start_config(self, ctx, args, prompt, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         if getattr(args, "kimi_bin", None) or getattr(args, "kimi_tool", None):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "opencode_bin", None) or getattr(args, "opencode_tool", None):
@@ -355,8 +364,7 @@ class PiTransport(Transport):
         return fields, {}, session_id
 
     def revision_config(self, ctx, job, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         import pi_backend
         # Revisions keep the model and thinking level saved by the first round.
         pi_backend.require_profile(job)
@@ -395,8 +403,7 @@ class CodexTransport(Transport):
     native_session = True
 
     def start_config(self, ctx, args, prompt, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         if getattr(args, "kimi_bin", None) or getattr(args, "kimi_tool", None):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "opencode_bin", None) or getattr(args, "opencode_tool", None):
@@ -416,8 +423,7 @@ class CodexTransport(Transport):
         return fields, {}, None
 
     def revision_config(self, ctx, job, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         import codex_backend
         # Revisions keep the model and effort saved by the first round.
         codex_backend.require_profile(job)
@@ -457,8 +463,7 @@ class QoderTransport(Transport):
     native_session = True
 
     def start_config(self, ctx, args, prompt, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         if getattr(args, "kimi_bin", None) or getattr(args, "kimi_tool", None):
             raise CliError("wrong_backend", "Kimi options require --backend kimi")
         if getattr(args, "opencode_bin", None) or getattr(args, "opencode_tool", None):
@@ -477,8 +482,7 @@ class QoderTransport(Transport):
         return fields, {}, None
 
     def revision_config(self, ctx, job, read_dirs, required_files):
-        if read_dirs or required_files:
-            raise CliError("wrong_backend", "--read-dir/--require-file currently apply to Claude")
+        reject_claude_only_inputs(read_dirs, required_files)
         import qoder_backend
         # Revisions keep the model and effort saved by the first round.
         qoder_backend.require_profile(job)

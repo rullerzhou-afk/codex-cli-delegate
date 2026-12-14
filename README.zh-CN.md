@@ -56,7 +56,7 @@ MCP 入口为 `scripts/delegate_mcp.py`，旧命令入口 `scripts/delegate.py` 
 - 派单和返工带稳定请求 ID，断线后原参数重试不会重复派单；等待在程序内完成，不通过模型反复查状态。验收后关闭空闲 SDK 连接并释放目录锁。
 - ACP 和 OpenCode Server 尚未实现。不承诺唤醒已经结束的 Codex 任务。任务原文、思考、账号配置、运行日志和私人测试记录不随源码发布。
 
-当前统一测试结果为 **403 项 Python 和 34 项 JavaScript 全部通过**：可移植组 318 项 Python + 34 项 JavaScript，macOS 进程身份组 85 项 Python 且无跳过。使用 [统一测试入口](run_tests.py) 可输出机器可读汇总；进程身份测试需要读取系统进程信息，受限环境中的拒绝不能当成功。具体命令见[英文 README](README.md#tests)，不会调用付费模型。
+当前统一测试结果为 **409 项 Python 和 34 项 JavaScript 全部通过**：可移植组 323 项 Python + 34 项 JavaScript，macOS 进程身份组 86 项 Python 且无跳过。使用 [统一测试入口](run_tests.py) 可输出机器可读汇总；进程身份测试需要读取系统进程信息，受限环境中的拒绝不能当成功。具体命令见[英文 README](README.md#tests)，不会调用付费模型。
 
 历史分项数量统一保留在[更新记录](CHANGELOG.md)，不再与当前总数混排。已有 macOS 真实 SDK、通知和提供方验证属于不同证据类别，不能代替其他机器、后续 CLI 版本或 CI 的验证。详见[公开合同](docs/CONTRACTS.md)和[验证边界](docs/VALIDATION.md)。
 
@@ -111,3 +111,8 @@ Kimi 默认增加 ReadMediaFile，支持图片/视频；可选 WebSearch、Fetch
 - Codex 0.177 的模型目录里，这个模型还有 `ultra`（自动再派子任务）和新的 `persistent`（24 小时预算、每 12 小时续期，并会主动做额外的后续任务）。两者都不符合固定、单轮可核验的派单，所以只开 `xhigh`。
 
 真实 macOS 运行由 Claude Code 发起，桌面端运行时 0.177.4：首轮只读加一轮同会话返工，另经安装副本派了一单只读，核验到的都是 `gpt-6.3-astra` / `xhigh`。MCP 通道上的这个档案只有模拟测试覆盖。
+
+### 只限 Claude 的输入参数：报错更清楚（2026-12-14）
+
+- `read_dirs` 和 `required_files`（`--read-dir` / `--require-file`）只用于 Claude 后端。其他后端照旧在建 job 前以 `wrong_backend` 拒绝，报错文字现在写明这一点，并建议把执行方能读到的绝对路径写进任务文本。
+- MCP 的 `delegate_start`、`delegate_revise` 说明里注明了这个限制。这条拒绝在 MCP 错误结果里多一个 `hint`：去掉这两个参数，用新的 `request_id` 重新提交（被拒的请求已经占用了原 ID，改了输入再用原 ID 会报 `request_conflict`）；只有之前的调用结果不确定时，才用原 ID 原样重试。CLI 的报错不带这段提示。

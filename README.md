@@ -134,7 +134,7 @@ export CLAUDE_DELEGATE_PYTHON=/path/to/python3.12   # interpreter with the pinne
 
 `run_tests.py` runs every Python and JavaScript test and prints one JSON result (per-suite counts, JavaScript counts, and the exact process-identity modules included or excluded). Add `--json-out aggregate.json` to save it.
 
-Current local aggregate: **403 Python and 34 JavaScript tests pass** with fixtures. The portable split is 318 Python plus 34 JavaScript tests; the macOS process-identity split is 85 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
+Current local aggregate: **409 Python and 34 JavaScript tests pass** with fixtures. The portable split is 323 Python plus 34 JavaScript tests; the macOS process-identity split is 86 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
 
 The suite drives the public `scripts/delegate.py` and a real stdio `scripts/delegate_mcp.py`. The frozen black-box contract is described in [public contracts](docs/CONTRACTS.md) and the [freeze marker](work/skill-verification/BLACKBOX_FROZEN.md). Process-identity tests launch real detached workers and need permission to inspect local processes; CI runs portable Python/JavaScript fixtures on Linux and a separately labelled `macos-process-identity` job. That macOS job is the intended required check, but a workflow cannot enforce it: selecting it under branch protection or a ruleset is a maintainer action and is not configured or tested by this repository. Some older white-box tests still inspect `claude_task` internals and are expected to move with the remaining runtime refactor.
 
@@ -189,3 +189,8 @@ Live macOS runs from a Claude Code coordinator: one read-only round per profile 
 - Codex 0.177 catalogs also offer `ultra` (automatic sub-delegation) and a new `persistent` level (a 24-hour budget refreshed every 12 hours, with proactive follow-up work) for this model. Neither fits a fixed, verified one-turn round, so only `xhigh` is offered.
 
 Live macOS runs from a Claude Code coordinator with desktop runtime 0.177.4: a read-only first round and one same-session revision, plus one read-only job through an installed copy, all verified as `gpt-6.3-astra` / `xhigh`. The MCP path on this profile is covered by fixtures only.
+
+### Clearer Claude-only input rejection (2026-12-14)
+
+- `read_dirs` and `required_files` (`--read-dir` / `--require-file`) apply only to the Claude backend. Other backends still refuse them with `wrong_backend` before a job exists; the message now says so and suggests listing readable absolute paths in the task text instead.
+- The MCP `delegate_start` and `delegate_revise` descriptions state the restriction. For this rejection the MCP error result adds a `hint`: drop the fields and resubmit with a new `request_id` (a refused request keeps its ID, so changed inputs on the same ID fail with `request_conflict`), or retry the original ID unchanged only when the earlier outcome is unknown. The CLI message carries no hint.
