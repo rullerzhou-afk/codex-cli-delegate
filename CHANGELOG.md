@@ -4,6 +4,24 @@ Historical per-feature test counts live here so the README can report one
 current, unambiguous repository total. For the current total and the single
 command that produces it, see [Tests](README.md#tests).
 
+## Unreleased — optional Codex profile: gpt-6.3-astra (2026-12-14)
+
+- `codex_model` (MCP) / `--codex-model` (CLI) also accepts `gpt-6.3-astra`
+  at a fixed `xhigh`. The default stays `gpt-6.2-sol` / `xhigh`; the other
+  profiles are unchanged.
+- Codex 0.177 catalogs list `gpt-6.3-astra` with efforts `low` to `ultra`
+  plus a new `persistent` level (a 24-hour budget refreshed every 12 hours,
+  with proactive follow-up work). `ultra` (automatic sub-delegation) and
+  `persistent` do not fit a fixed, verified one-turn round, so a saved astra
+  record at either, or at `max`, is refused with `codex_profile`.
+- Add 3 Python fixtures and extend the unknown-model and native-verification
+  fixtures.
+- Live macOS runs from a Claude Code coordinator (desktop runtime 0.177.4):
+  one read-only round and one same-session revision verified as
+  `gpt-6.3-astra` / `xhigh`, and one more read-only job through an installed
+  copy verified the same. The MCP `codex_model` path for astra is covered by
+  fixtures only.
+
 ## Unreleased — local Qoder backend (2026-12-02)
 
 - New `qoder` backend runs the local Qoder CLI (`qodercli`, international

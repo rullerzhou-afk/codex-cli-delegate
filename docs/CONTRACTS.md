@@ -163,8 +163,8 @@ retries of existing requests keep their digests; `codex_fast`, `codex_model`
 and `pi_model` enter the digest only when given. Codex jobs also persist the
 optional `codex_fast` flag; absence is read as `false` for existing jobs. A
 Codex job's `model` and `effort` hold one entry of `codex_backend.PROFILES`
-(default `gpt-6.2-sol` / `xhigh`; `gpt-6.1-sol` also runs at `xhigh`;
-`gpt-5.6-luna` and `gpt-6-luna` run at `max`); revisions and native
+(default `gpt-6.2-sol` / `xhigh`; `gpt-6.3-astra` and `gpt-6.1-sol` also run
+at `xhigh`; `gpt-5.6-luna` and `gpt-6-luna` run at `max`); revisions and native
 verification use these saved values, never the module default. A Pi job's
 `model` and `effort` likewise hold one entry of `pi_backend.PROFILES` (default
 `openrouter/stealth/union-alpha` / `off`; `xai/grok-4.7` runs at `xhigh`), and

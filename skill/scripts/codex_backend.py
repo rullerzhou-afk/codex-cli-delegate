@@ -36,8 +36,12 @@ from tool_catalog import select
 # catalog (the user's config maps it to gpt-6-luna), so both luna slugs are
 # listed; jobs are never migrated between them automatically. gpt-6.1-sol was
 # the default until 2026-11-18 and stays selectable, so jobs started on it can
-# still be revised on the model they were saved with.
-PROFILES = {"gpt-6.2-sol": "xhigh", "gpt-6.1-sol": "xhigh", "gpt-5.6-luna": "max", "gpt-6-luna": "max"}
+# still be revised on the model they were saved with. gpt-6.3-astra (added
+# 2026-12-14) is selectable at xhigh only; its catalog also offers ``ultra``
+# (automatic sub-delegation) and ``persistent`` (a refreshed 24-hour budget),
+# neither of which fits a fixed, verified one-turn round.
+PROFILES = {"gpt-6.2-sol": "xhigh", "gpt-6.3-astra": "xhigh", "gpt-6.1-sol": "xhigh",
+            "gpt-5.6-luna": "max", "gpt-6-luna": "max"}
 # The default profile; kept as literals (equal to PROFILES[MODEL]) for the
 # policy check that ties the SKILL.md route table to these constants.
 MODEL = "gpt-6.2-sol"

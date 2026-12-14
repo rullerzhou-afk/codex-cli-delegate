@@ -587,7 +587,7 @@ class CodexBackendTests(unittest.TestCase):
         return started, prepare
 
     def test_profile_table_and_default_stay_sol_xhigh(self):
-        self.assertEqual(cx.PROFILES, {"gpt-6.2-sol": "xhigh", "gpt-6.1-sol": "xhigh",
+        self.assertEqual(cx.PROFILES, {"gpt-6.2-sol": "xhigh", "gpt-6.3-astra": "xhigh", "gpt-6.1-sol": "xhigh",
                                        "gpt-5.6-luna": "max", "gpt-6-luna": "max"})
         self.assertEqual(cx.resolve_profile(), ("gpt-6.2-sol", "xhigh"))
         self.assertEqual(cx.resolve_profile(None), (cx.MODEL, cx.EFFORT))
@@ -607,6 +607,56 @@ class CodexBackendTests(unittest.TestCase):
         self.assertEqual((started["codex_model"], started["codex_effort"]), ("gpt-6.1-sol", "xhigh"))
         job = ctx.load_owned(started["job_id"])
         self.assertEqual((job["model"], job["effort"]), ("gpt-6.1-sol", "xhigh"))
+
+    def test_astra_is_saved_with_xhigh_and_reaches_the_command_line(self):
+        ctx = DelegateService(str(self.root / "state"), "/bin/echo").context("owner")
+        started, prepare = self.start_codex(ctx, "--codex-model", "gpt-6.3-astra")
+        self.assertEqual(prepare.call_args.kwargs["model"], "gpt-6.3-astra")
+        self.assertEqual((started["codex_model"], started["codex_effort"]), ("gpt-6.3-astra", "xhigh"))
+        job = ctx.load_owned(started["job_id"])
+        self.assertEqual((job["model"], job["effort"]), ("gpt-6.3-astra", "xhigh"))
+
+        prompt = self.root / "task.md"
+        prepared = dict(codex_home=str(self.home), codex_version="codex-cli 0.177.4",
+                        codex_compatibility={}, codex_system_proxy=False)
+        self.job.update(model=job["model"], effort=job["effort"])
+        output = str(self.round_dir / "codex-last-message.txt")
+        base = ["/bin/echo", "exec", "--json", "--ignore-user-config", "--ignore-rules",
+                "--skip-git-repo-check", "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="xhigh"',
+                "-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"', "-o", output]
+        with patch.object(cx, "prepare", return_value=prepared) as probe:
+            initial, _, _ = cx.setup(self.job, self.record, False, str(prompt), self.round_dir)
+            self.assertEqual(probe.call_args.kwargs["model"], "gpt-6.3-astra")
+            self.assertEqual(initial, base + ["-C", str(self.cwd), "-"])
+            self.job["session_id"] = THREAD
+            resumed, _, _ = cx.setup(self.job, self.record, True, str(prompt), self.round_dir)
+            self.assertEqual(resumed, base[:2] + ["resume"] + base[2:] + [THREAD, "-"])
+        # Only xhigh is a verified astra profile; the catalog's ultra and
+        # persistent levels (and max) are refused on a saved record.
+        for effort in ("persistent", "ultra", "max"):
+            with self.subTest(effort=effort), self.assertRaises(ct.CliError) as got:
+                CodexTransport().revision_config(None, dict(self.job, effort=effort), [], [])
+            self.assertEqual(got.exception.code, "codex_profile")
+
+    def test_astra_preflight_checks_its_own_catalog_entry(self):
+        exec_help = "\n".join("--" + flag for flag in cx.EXEC_FLAGS)
+        resume_help = "\n".join("--" + flag for flag in cx.RESUME_FLAGS)
+        levels = ("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+        for catalog, expected in (
+                (self.catalog(slug="gpt-6.3-astra", efforts=levels), None),
+                (self.catalog(slug="gpt-6.3-astra", efforts=("max", "ultra", "persistent")), "codex_model_missing"),
+                (self.catalog(slug="gpt-6.2-astra", efforts=levels), "codex_model_missing")):
+            with self.subTest(catalog=catalog), patch.object(cx.sys, "platform", "darwin"), \
+                    patch.dict(os.environ, {"CODEX_HOME": str(self.home)}), \
+                    patch.object(cx.subprocess, "check_output",
+                                 side_effect=["codex-cli 0.177.4", exec_help, resume_help, catalog]):
+                if expected:
+                    with self.assertRaises(ct.CliError) as got:
+                        cx.prepare("/bin/echo", None, [], model="gpt-6.3-astra")
+                    self.assertEqual(got.exception.code, expected)
+                    self.assertIn("gpt-6.3-astra at xhigh", got.exception.message)
+                else:
+                    self.assertEqual(cx.prepare("/bin/echo", None, [], model="gpt-6.3-astra")["codex_tools"], ["read"])
 
     def test_luna_is_saved_with_max_and_reaches_the_command_line(self):
         ctx = DelegateService(str(self.root / "state"), "/bin/echo").context("owner")
@@ -635,7 +685,7 @@ class CodexBackendTests(unittest.TestCase):
     def test_unknown_model_is_refused_before_any_probe_request_or_job(self):
         service = DelegateService(str(self.root / "state"), "/bin/echo")
         ctx = service.context("owner")
-        for model in ("gpt-5.6-sol", "gpt-6-sol", "GPT-5.6-LUNA", ""):
+        for model in ("gpt-5.6-sol", "gpt-6-sol", "GPT-5.6-LUNA", "gpt-6.2-astra", "GPT-6.3-Astra", ""):
             with self.subTest(model=model):
                 with patch.object(cx.subprocess, "check_output") as probe:
                     with self.assertRaises(ct.CliError) as got:
@@ -711,6 +761,14 @@ class CodexBackendTests(unittest.TestCase):
                 CodexTransport().revision_config(None, dict(saved, model=model, effort=effort), [], [])
             self.assertEqual(got.exception.code, "codex_profile")
 
+    def test_native_verification_accepts_a_saved_astra_profile(self):
+        self.job.update(model="gpt-6.3-astra", effort="xhigh")
+        self.native[3]["payload"].update(model="gpt-6.3-astra", effort="xhigh")
+        self.save()
+        result = self.verify()
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual((result["assistant_models"], result["efforts"]), (["gpt-6.3-astra"], ["xhigh"]))
+
     def test_native_verification_uses_the_saved_profile(self):
         self.job.update(model="gpt-5.6-luna", effort="max")
         self.native[3]["payload"].update(model="gpt-5.6-luna", effort="max")
@@ -727,6 +785,8 @@ class CodexBackendTests(unittest.TestCase):
             ("gpt-5.6-luna", "max", "gpt-6-luna", "max", {"model_unverified"}),
             (cx.MODEL, cx.EFFORT, "gpt-5.6-luna", "max", {"model_unverified", "effort_unverified"}),
             ("gpt-5.6-luna", "xhigh", "gpt-5.6-luna", "xhigh", {"model_unverified", "effort_unverified"}),
+            ("gpt-6.3-astra", "xhigh", "gpt-6.3-astra", "persistent", {"effort_unverified"}),
+            ("gpt-6.3-astra", "xhigh", "gpt-6.2-astra", "xhigh", {"model_unverified"}),
             (None, None, None, None, {"model_unverified", "effort_unverified"}),
         )
         for saved_model, saved_effort, native_model, native_effort, expected in cases:

@@ -47,7 +47,7 @@ An explicit request to dispatch to Codex or Kimi on a Windows machine uses the s
 | Claude profile | `claude-opus-5-5`, effort `max`; restricted settings require CLI 2.1.248+, and the CLI must know the model (2.1.280 is the first version observed with it) |
 | Kimi profile | `kimi-code/k3-256k`, effort `max`; existing thinking settings and managed hooks required |
 | Pi profiles | OpenRouter `stealth/union-alpha`, thinking `off` (default); optional `pi_model` `xai/grok-4.7`, thinking `xhigh`; exact model/auth preflight per provider, isolated native session, extensions disabled |
-| Codex profiles | `gpt-6.2-sol`, effort `xhigh` (default); optional `codex_model` `gpt-6.1-sol` (`xhigh`), `gpt-5.6-luna` or `gpt-6-luna` (`max`); optional Fast tier; the ChatGPT desktop runtime by default, or any Codex CLI whose catalog offers the model; user config and rules not loaded; read-only sandbox by default |
+| Codex profiles | `gpt-6.2-sol`, effort `xhigh` (default); optional `codex_model` `gpt-6.3-astra` or `gpt-6.1-sol` (`xhigh`), `gpt-5.6-luna` or `gpt-6-luna` (`max`); optional Fast tier; the ChatGPT desktop runtime by default, or any Codex CLI whose catalog offers the model; user config and rules not loaded; read-only sandbox by default |
 | Qoder profiles | `Qwen4-Max`, effort `xhigh` (default); optional `qoder_model` `GLM-5.4`, `Step-5` or `GLM-5.3-Flash` (`high`); qodercli 1.1.73 and 1.1.103 run live; the account must list the model; `dont_ask`, selected built-in tools only, no settings sources or MCP |
 
 Profiles are fixed and verified by the adapters. Codex, Pi and Qoder offer a small table of fixed profiles chosen per job, each with one effort or thinking level; there is no arbitrary model selection and no fallback between profiles. OpenCode records the actual version and checks required CLI options before starting; a different version alone does not block execution. Native session, model, effort, and completion verification remain mandatory after each round. Passing the option check is not proof that every behavior of a new release is compatible.
@@ -134,7 +134,7 @@ export CLAUDE_DELEGATE_PYTHON=/path/to/python3.12   # interpreter with the pinne
 
 `run_tests.py` runs every Python and JavaScript test and prints one JSON result (per-suite counts, JavaScript counts, and the exact process-identity modules included or excluded). Add `--json-out aggregate.json` to save it.
 
-Current local aggregate: **400 Python and 34 JavaScript tests pass** with fixtures. The portable split is 315 Python plus 34 JavaScript tests; the macOS process-identity split is 85 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
+Current local aggregate: **403 Python and 34 JavaScript tests pass** with fixtures. The portable split is 318 Python plus 34 JavaScript tests; the macOS process-identity split is 85 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
 
 The suite drives the public `scripts/delegate.py` and a real stdio `scripts/delegate_mcp.py`. The frozen black-box contract is described in [public contracts](docs/CONTRACTS.md) and the [freeze marker](work/skill-verification/BLACKBOX_FROZEN.md). Process-identity tests launch real detached workers and need permission to inspect local processes; CI runs portable Python/JavaScript fixtures on Linux and a separately labelled `macos-process-identity` job. That macOS job is the intended required check, but a workflow cannot enforce it: selecting it under branch protection or a ruleset is a maintainer action and is not configured or tested by this repository. Some older white-box tests still inspect `claude_task` internals and are expected to move with the remaining runtime refactor.
 
@@ -182,3 +182,10 @@ Live macOS runs from a Claude Code coordinator, each a read-only first round plu
 - Verification requires the profile's CLI name on the stream side and its internal model key in Qoder's own transcript and billing, plus the applied reasoning effort; Qoder records a null effort when a level is unsupported, so a matching level shows it was used.
 
 Live macOS runs from a Claude Code coordinator: one read-only round per profile on qodercli 1.1.73 and a same-session revision, then on 1.1.103 a Qwen4-Max round with a revision, a GLM-5.3-Flash round, and one round through the MCP server. All verified; rounds took 5–9 seconds and 0.06–0.57 credits.
+
+### Optional Codex profile: gpt-6.3-astra (2026-12-14)
+
+- `codex_model` (MCP) or `--codex-model` (CLI) also selects `gpt-6.3-astra`, at a fixed `xhigh`. The default stays `gpt-6.2-sol` / `xhigh`.
+- Codex 0.177 catalogs also offer `ultra` (automatic sub-delegation) and a new `persistent` level (a 24-hour budget refreshed every 12 hours, with proactive follow-up work) for this model. Neither fits a fixed, verified one-turn round, so only `xhigh` is offered.
+
+Live macOS runs from a Claude Code coordinator with desktop runtime 0.177.4: a read-only first round and one same-session revision, plus one read-only job through an installed copy, all verified as `gpt-6.3-astra` / `xhigh`. The MCP path on this profile is covered by fixtures only.

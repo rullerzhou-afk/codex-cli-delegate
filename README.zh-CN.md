@@ -48,7 +48,7 @@ MCP 入口为 `scripts/delegate_mcp.py`，旧命令入口 `scripts/delegate.py` 
 
 - 本机多提供方委派以 macOS 为已验证平台。将文件复制到 Windows 不等于完整 Windows 本机运行时可用；Mac 向 Windows 上的 Codex 或 Kimi 进行有界 SSH 派单（以及观察 Codex 轮次）是另一项独立能力。
 - Windows 派单只允许策略白名单中的单任务。SSH 是全程保活载荷；Mac 睡眠或断网可能终止远端任务并留下部分修改，不支持脱离续跑、远程队列、多 agent 或远程 stop。
-- 默认配置：Claude `claude-opus-5-5/max`，Kimi `kimi-code/k3-256k/max`，OpenCode `deepseek/deepseek-flash/high`（V4.1 Flash 正式调用名），Pi `openrouter/stealth/union-alpha/off`，Codex `gpt-6.2-sol/xhigh`。Codex 和 Pi 另有几个固定档案可以按单选择：Codex 用 `codex_model` 选 `gpt-6.1-sol/xhigh`、`gpt-5.6-luna/max` 或 `gpt-6-luna/max`，Pi 用 `pi_model` 选 `xai/grok-4.7/xhigh`。Qoder 默认 `Qwen4-Max/xhigh`，可用 `qoder_model` 选 `GLM-5.4/high`、`Step-5/high` 或 `GLM-5.3-Flash/high`。每个模型只对应一个推理档位，模型与校验逻辑一起固定，没有任意模型选择，档案之间也不回退。
+- 默认配置：Claude `claude-opus-5-5/max`，Kimi `kimi-code/k3-256k/max`，OpenCode `deepseek/deepseek-flash/high`（V4.1 Flash 正式调用名），Pi `openrouter/stealth/union-alpha/off`，Codex `gpt-6.2-sol/xhigh`。Codex 和 Pi 另有几个固定档案可以按单选择：Codex 用 `codex_model` 选 `gpt-6.3-astra/xhigh`、`gpt-6.1-sol/xhigh`、`gpt-5.6-luna/max` 或 `gpt-6-luna/max`，Pi 用 `pi_model` 选 `xai/grok-4.7/xhigh`。Qoder 默认 `Qwen4-Max/xhigh`，可用 `qoder_model` 选 `GLM-5.4/high`、`Step-5/high` 或 `GLM-5.3-Flash/high`。每个模型只对应一个推理档位，模型与校验逻辑一起固定，没有任意模型选择，档案之间也不回退。
 - OpenCode 以 CLI 1.18.30 为历史实测参考，已取消精确版本白名单；启动前检查所需参数，运行后核验原生记录，版本号变化本身不拦截。Kimi 要求已有思考配置；具体见 [后端参考](skill/references/kimi.md)。
 - 默认只读的后端只有明确授权后才加入编辑或 shell。工具选择不是 OS 沙箱；Kimi/OpenCode/Pi 的 Bash 或 PowerShell 允许整个工具，不能冒充 Claude 的命令级规则。Codex 始终有沙箱内 shell，`codex_tools` 选择只读或 workspace-write 沙箱及是否联网，审批固定为 never。
 - idle 或完成 hook 不代表通过验收。SDK 在本轮原生 result 到达后检查会话、本轮、模型和正式输出，旧 CLI 则在进程退出后核验，再由 Codex 检查实际文件与测试。
@@ -56,7 +56,7 @@ MCP 入口为 `scripts/delegate_mcp.py`，旧命令入口 `scripts/delegate.py` 
 - 派单和返工带稳定请求 ID，断线后原参数重试不会重复派单；等待在程序内完成，不通过模型反复查状态。验收后关闭空闲 SDK 连接并释放目录锁。
 - ACP 和 OpenCode Server 尚未实现。不承诺唤醒已经结束的 Codex 任务。任务原文、思考、账号配置、运行日志和私人测试记录不随源码发布。
 
-当前统一测试结果为 **400 项 Python 和 34 项 JavaScript 全部通过**：可移植组 315 项 Python + 34 项 JavaScript，macOS 进程身份组 85 项 Python 且无跳过。使用 [统一测试入口](run_tests.py) 可输出机器可读汇总；进程身份测试需要读取系统进程信息，受限环境中的拒绝不能当成功。具体命令见[英文 README](README.md#tests)，不会调用付费模型。
+当前统一测试结果为 **403 项 Python 和 34 项 JavaScript 全部通过**：可移植组 318 项 Python + 34 项 JavaScript，macOS 进程身份组 85 项 Python 且无跳过。使用 [统一测试入口](run_tests.py) 可输出机器可读汇总；进程身份测试需要读取系统进程信息，受限环境中的拒绝不能当成功。具体命令见[英文 README](README.md#tests)，不会调用付费模型。
 
 历史分项数量统一保留在[更新记录](CHANGELOG.md)，不再与当前总数混排。已有 macOS 真实 SDK、通知和提供方验证属于不同证据类别，不能代替其他机器、后续 CLI 版本或 CI 的验证。详见[公开合同](docs/CONTRACTS.md)和[验证边界](docs/VALIDATION.md)。
 
@@ -104,3 +104,10 @@ Kimi 默认增加 ReadMediaFile，支持图片/视频；可选 WebSearch、Fetch
 - 核验：stream 一侧要是档案的 CLI 名字，Qoder 自己的会话记录和计费一侧要是该档案的内部模型 key，并核对实际用上的推理档位；档位不受支持时 Qoder 记为空，所以档位对得上就说明真的用上了。
 
 真实 macOS 运行均由 Claude Code 发起：qodercli 1.1.73 上四个档案各一轮只读，另有一轮同会话返工；1.1.103 上 Qwen4-Max 一轮加返工、GLM-5.3-Flash 一轮，以及经 MCP 的一轮。全部核验通过，每轮 5–9 秒、0.06–0.57 credits。
+
+### Codex 可选档案 gpt-6.3-astra（2026-12-14）
+
+- MCP `codex_model` 或 CLI `--codex-model` 现在也可以选 `gpt-6.3-astra`，effort 固定 `xhigh`。默认不变，仍是 `gpt-6.2-sol` / `xhigh`。
+- Codex 0.177 的模型目录里，这个模型还有 `ultra`（自动再派子任务）和新的 `persistent`（24 小时预算、每 12 小时续期，并会主动做额外的后续任务）。两者都不符合固定、单轮可核验的派单，所以只开 `xhigh`。
+
+真实 macOS 运行由 Claude Code 发起，桌面端运行时 0.177.4：首轮只读加一轮同会话返工，另经安装副本派了一单只读，核验到的都是 `gpt-6.3-astra` / `xhigh`。MCP 通道上的这个档案只有模拟测试覆盖。

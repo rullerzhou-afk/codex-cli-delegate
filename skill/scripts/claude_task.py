@@ -2104,7 +2104,8 @@ def build_parser():
                        help='Use service_tier="priority" for this Codex job (default: off)')
     start.add_argument("--codex-model", default=None,
                        help="Codex model profile; the effort is fixed per model: gpt-6.2-sol (default, xhigh), "
-                            "gpt-6.1-sol (xhigh), gpt-5.6-luna or gpt-6-luna (max). Unknown models are refused, no fallback")
+                            "gpt-6.3-astra or gpt-6.1-sol (xhigh), gpt-5.6-luna or gpt-6-luna (max). "
+                            "Unknown models are refused, no fallback")
     start.add_argument("--qoder-bin", default=None, help="Qoder CLI executable (default: which('qodercli'))")
     start.add_argument("--qoder-tool", action="append", default=[], choices=QODER_TOOLS,
                        help="Qoder built-in tool allowlist, repeatable; default Read/Glob/Grep; Bash grants a whole shell")

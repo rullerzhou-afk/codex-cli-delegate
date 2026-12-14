@@ -13,10 +13,10 @@ carrier, while this backend is local and supports same-thread revisions.
   profile table. Each model carries exactly one effort, so there is no
   separate effort option, no downgrade, and no model fallback.
   - Profile table (`codex_backend.PROFILES`): `gpt-6.2-sol` → `xhigh`,
-    `gpt-6.1-sol` → `xhigh`, `gpt-5.6-luna` → `max`, `gpt-6-luna` → `max`. A
-    model outside the table fails with `codex_model_unknown` before a job
-    exists; passing `codex_model` to another backend fails with
-    `codex_model_backend`.
+    `gpt-6.3-astra` → `xhigh`, `gpt-6.1-sol` → `xhigh`, `gpt-5.6-luna` → `max`,
+    `gpt-6-luna` → `max`. A model outside the table fails with
+    `codex_model_unknown` before a job exists; passing `codex_model` to
+    another backend fails with `codex_model_backend`.
   - The job saves the chosen model and effort. Every round's launch, command
     line, and native verification use the saved values, and revisions keep the
     first round's profile. Status and receipts report `codex_model` and
@@ -29,6 +29,13 @@ carrier, while this backend is local and supports same-thread revisions.
     `gpt-5.6-luna` to `gpt-6-luna`, and the older slug may leave the catalog.
     Jobs are never migrated automatically: if the catalog no longer offers the
     chosen model, the round fails with `codex_model_missing`.
+  - `gpt-6.3-astra` was added on 2026-12-14 at `xhigh`; the default did not
+    change. Its catalog entry (Codex 0.177) offers efforts from `low` to
+    `ultra` plus `persistent`, a mode with a 24-hour budget refreshed every
+    12 hours that also takes on proactive follow-up work; `ultra` delegates
+    sub-tasks automatically. Neither fits a fixed, verified one-turn round,
+    so only `xhigh` is offered, and a saved astra record at `persistent`,
+    `ultra` or `max` is refused with `codex_profile`.
 - The default executable is the runtime bundled with the ChatGPT desktop app,
   which is the same runtime the app's own threads use and updates with the app.
   The adapter tries, in order:
@@ -61,7 +68,8 @@ codex exec --json --ignore-user-config --ignore-rules --skip-git-repo-check \
 ```
 
 `<model>` and `<effort>` come from the job's saved profile: `gpt-6.2-sol` /
-`xhigh` by default.
+`xhigh` by default; `gpt-6.3-astra` and `gpt-6.1-sol` also run at `xhigh`, and
+the luna models at `max`.
 
 The prompt arrives on stdin behind a per-round marker,
 `[codex-delegate:<run_token>]`. Revisions run `codex exec resume <same options>
@@ -96,7 +104,9 @@ The same `codex debug models` catalog read checks the tier: the job model's
 `codex_fast_unavailable` before a job exists. Catalogs describe the tier
 differently per model; on 2026-11-18 `gpt-6.2-sol` listed it as "2x speed,
 increased usage", so it can draw more usage. That catalog also lists an
-`ultrafast` tier for `gpt-6.2-sol`, which the adapter does not use.
+`ultrafast` tier for `gpt-6.2-sol`, which the adapter does not use. On
+2026-12-14 the 0.177 catalogs listed the same "2x speed, increased usage"
+tier for `gpt-6.3-astra`.
 
 When a tier is not advertised for the model, `codex exec` still exits 0 but
 emits an `item.completed` of `type="error"` saying the tier is "not advertised"
