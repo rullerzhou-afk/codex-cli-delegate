@@ -9,7 +9,8 @@ in, copy credentials, or change account settings.
 ## Fixed profiles
 
 - `qoder_backend.PROFILES`: `Qwen4-Max` → `xhigh` (default), `GLM-5.4` → `high`,
-  `Step-5` → `high`, `GLM-5.3-Flash` → `high`. Choose one with `qoder_model`
+  `Step-5` → `high`, `GLM-5.3-Flash` → `high`, `DeepSeek-Flash` → `max` (added
+  2026-12-15). Choose one with `qoder_model`
   (CLI `--qoder-model`). Anything else is refused with `qoder_model_unknown`
   before a job exists; another backend given this option fails with
   `qoder_model_backend`. There is no fallback between profiles.
@@ -22,9 +23,16 @@ in, copy credentials, or change account settings.
 - Qoder's own records (runtime-config, transcript assistant entries, the
   result's `modelUsage`) name models by an internal key rather than the CLI
   name: `Qwen4-Max` → `qmodel_latest`, `GLM-5.4` → `gmodel_latest`, `Step-5` →
-  `jmodel`, `GLM-5.3-Flash` → `gfmodel` (`qoder_backend.NATIVE_KEYS`, observed
-  live). A different key fails verification, for example if Qoder repoints a
-  `latest` alias.
+  `jmodel`, `GLM-5.3-Flash` → `gfmodel`, `DeepSeek-Flash` → `dfmodel`
+  (`qoder_backend.NATIVE_KEYS`, observed live). A different key fails
+  verification, for example if Qoder repoints a `latest` alias.
+- `DeepSeek-Flash` is Qoder's versionless name for DeepSeek's current Flash
+  release. On 2026-12-15 Qoder's model description named it
+  DeepSeek-V4.1-Flash-1214. Its internal key `dfmodel` carries no version, so
+  verification proves Qoder's DeepSeek-Flash but not which DeepSeek release it
+  serves. Qoder bills it by actual consumption rather than a fixed multiplier.
+  It is a separate route from the `opencode` backend's DeepSeek model; neither
+  stands in for the other.
 - The effort is applied, not just requested: given a level the model does not
   support, Qoder does not error but records a null `reasoningEffort`. A
   recorded level that matches the profile therefore shows the level was used.
@@ -107,6 +115,12 @@ Qoder reports no token counts, so `usage` stays zero.
   rounds took 5–9 seconds and 0.06–0.57 credits. The first verifier compared
   the internal key with the CLI name and failed all four profiles closed; the
   recorded rounds verify after pinning the keys.
+- `DeepSeek-Flash` on 1.1.103 (2026-12-15): a direct probe with the adapter's
+  flags recorded `dfmodel` / `max`; then one read-only round with a
+  same-session revision, and one round through an installed copy, all
+  answered correctly and verified as `dfmodel` / `max`. Rounds took 1–3
+  seconds and 0.03–0.09 credits. The MCP path on this profile is covered by
+  fixtures only.
 - Process identity is verified on macOS only (`qodercli.js` runs under `node`,
   so identity is checked against the node executable).
 - Qoder exposes no quota percentage, so there is no 90% pause.

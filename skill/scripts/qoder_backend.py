@@ -41,13 +41,15 @@ from tool_catalog import select
 # Selectable Qoder model name -> its one fixed reasoning effort. Names are the
 # ones `qodercli --list-models` prints and `--model` accepts. Literals, so the
 # policy check can tie the SKILL.md route table to them.
-PROFILES = {"Qwen4-Max": "xhigh", "GLM-5.4": "high", "Step-5": "high", "GLM-5.3-Flash": "high"}
+PROFILES = {"Qwen4-Max": "xhigh", "GLM-5.4": "high", "Step-5": "high", "GLM-5.3-Flash": "high",
+            "DeepSeek-Flash": "max"}
 # Qoder's own records (runtime-config, transcript assistants, result modelUsage)
 # name each model by an internal key, not by its CLI name. Observed for each
-# profile in live runs with qodercli 1.1.73 on 2026-12-02; a different key fails
-# verification (for example if Qoder repoints a "latest" alias).
+# profile in live runs with qodercli 1.1.73 on 2026-12-02 (DeepSeek-Flash on
+# 1.1.103 on 2026-12-15); a different key fails verification (for example if
+# Qoder repoints a "latest" alias).
 NATIVE_KEYS = {"Qwen4-Max": "qmodel_latest", "GLM-5.4": "gmodel_latest", "Step-5": "jmodel",
-               "GLM-5.3-Flash": "gfmodel"}
+               "GLM-5.3-Flash": "gfmodel", "DeepSeek-Flash": "dfmodel"}
 # The default profile; equal to PROFILES[MODEL].
 MODEL = "Qwen4-Max"
 EFFORT = "xhigh"

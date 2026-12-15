@@ -38,7 +38,10 @@ for a plain "do it yourself".
 The `qoder` backend (the local Qoder CLI) follows the same gate: open it only
 when the user names Qoder for a whole responsibility. Naming a Qoder model
 such as GLM-5.4 selects that fixed profile; only a job saved with backend
-`qoder` and that `qoder_model` satisfies the request.
+`qoder` and that `qoder_model` satisfies the request. Only naming Qoder
+together with DeepSeek selects the Qoder `DeepSeek-Flash` profile; it and the
+`opencode` route, which can also run a DeepSeek model, are separate routes,
+and neither stands in for the other.
 
 Neither condition alone opens the gate. Continuation and recovery of an
 external job this Skill already started are allowed resolution paths that do

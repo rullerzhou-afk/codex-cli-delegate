@@ -4,6 +4,22 @@ Historical per-feature test counts live here so the README can report one
 current, unambiguous repository total. For the current total and the single
 command that produces it, see [Tests](README.md#tests).
 
+## Unreleased — optional Qoder profile: DeepSeek-Flash (2026-12-15)
+
+- `qoder_model` (MCP) / `--qoder-model` (CLI) also accepts `DeepSeek-Flash`
+  at a fixed `max`. The default stays `Qwen4-Max` / `xhigh`; the other
+  profiles are unchanged.
+- Qoder's own records name it by the internal key `dfmodel` (pinned in
+  `NATIVE_KEYS`). The key carries no version: on 2026-12-15 Qoder's model
+  description says DeepSeek-Flash is DeepSeek-V4.1-Flash-1214, but
+  verification proves only Qoder's DeepSeek-Flash, not which release it
+  serves.
+- Only naming Qoder together with DeepSeek selects this profile; it and the
+  `opencode` route are separate, and neither stands in for the other.
+  `DeepSeek-V4-Pro` stays outside the table.
+- Add 1 Python fixture in `test_qoder_backend.py` and extend the profile
+  table, internal-key, unknown-model and damaged-profile cases.
+
 ## Unreleased — clearer Claude-only input rejection (2026-12-14)
 
 - `read_dirs` / `required_files` (`--read-dir` / `--require-file`) still

@@ -2111,7 +2111,8 @@ def build_parser():
                        help="Qoder built-in tool allowlist, repeatable; default Read/Glob/Grep; Bash grants a whole shell")
     start.add_argument("--qoder-model", default=None,
                        help="Qoder model profile; the effort is fixed per model: Qwen4-Max (default, xhigh), "
-                            "GLM-5.4, Step-5 or GLM-5.3-Flash (high). Unknown models are refused, no fallback")
+                            "GLM-5.4, Step-5 or GLM-5.3-Flash (high), DeepSeek-Flash (max). "
+                            "Unknown models are refused, no fallback")
     start.add_argument("--cwd", required=True, help="absolute work directory")
     start.add_argument("--prompt-file", required=True, help="file containing the task text")
     start.add_argument("--allow-tool", action="append", default=[], help="extra narrow permission rule, repeatable")

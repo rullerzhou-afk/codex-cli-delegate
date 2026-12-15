@@ -13,7 +13,7 @@ It also dispatches bounded **remote Windows Codex and Kimi turns** over SSH, whe
 - Defaults to no wall-clock termination; explicit runtime limits remain available, and old jobs can remove their limit during same-session recovery.
 - Owns jobs by Codex task, locks checkouts, and deduplicates retried MCP requests. Kimi/OpenCode/Pi/Codex/Qoder retain native CLI adapters.
 - Delegates to a separate local `codex exec` session (default `gpt-6.2-sol` / `xhigh`, other fixed profiles selectable per job) and resumes the same thread for revisions. This is mainly for non-Codex coordinators such as Claude Code; see [Codex](skill/references/codex.md).
-- Delegates to the local Qoder CLI (`qodercli`, default `Qwen4-Max` / `xhigh`, three other fixed profiles selectable per job), verifies each round against Qoder's own transcript, and reports the credits it charged; see [Qoder](skill/references/qoder.md).
+- Delegates to the local Qoder CLI (`qodercli`, default `Qwen4-Max` / `xhigh`, four other fixed profiles selectable per job), verifies each round against Qoder's own transcript, and reports the credits it charged; see [Qoder](skill/references/qoder.md).
 - Optionally sends macOS reminders and returns terminal results to the original Codex task for independent review, without model polling while waiting.
 - Observes hooks and structured progress without repeated model calls to check status.
 - Verifies native session, model, effort, completion, and formal output before handing work back for review.
@@ -48,7 +48,7 @@ An explicit request to dispatch to Codex or Kimi on a Windows machine uses the s
 | Kimi profile | `kimi-code/k3-256k`, effort `max`; existing thinking settings and managed hooks required |
 | Pi profiles | OpenRouter `stealth/union-alpha`, thinking `off` (default); optional `pi_model` `xai/grok-4.7`, thinking `xhigh`; exact model/auth preflight per provider, isolated native session, extensions disabled |
 | Codex profiles | `gpt-6.2-sol`, effort `xhigh` (default); optional `codex_model` `gpt-6.3-astra` or `gpt-6.1-sol` (`xhigh`), `gpt-5.6-luna` or `gpt-6-luna` (`max`); optional Fast tier; the ChatGPT desktop runtime by default, or any Codex CLI whose catalog offers the model; user config and rules not loaded; read-only sandbox by default |
-| Qoder profiles | `Qwen4-Max`, effort `xhigh` (default); optional `qoder_model` `GLM-5.4`, `Step-5` or `GLM-5.3-Flash` (`high`); qodercli 1.1.73 and 1.1.103 run live; the account must list the model; `dont_ask`, selected built-in tools only, no settings sources or MCP |
+| Qoder profiles | `Qwen4-Max`, effort `xhigh` (default); optional `qoder_model` `GLM-5.4`, `Step-5` or `GLM-5.3-Flash` (`high`), or `DeepSeek-Flash` (`max`); qodercli 1.1.73 and 1.1.103 run live; the account must list the model; `dont_ask`, selected built-in tools only, no settings sources or MCP |
 
 Profiles are fixed and verified by the adapters. Codex, Pi and Qoder offer a small table of fixed profiles chosen per job, each with one effort or thinking level; there is no arbitrary model selection and no fallback between profiles. OpenCode records the actual version and checks required CLI options before starting; a different version alone does not block execution. Native session, model, effort, and completion verification remain mandatory after each round. Passing the option check is not proof that every behavior of a new release is compatible.
 
@@ -134,7 +134,7 @@ export CLAUDE_DELEGATE_PYTHON=/path/to/python3.12   # interpreter with the pinne
 
 `run_tests.py` runs every Python and JavaScript test and prints one JSON result (per-suite counts, JavaScript counts, and the exact process-identity modules included or excluded). Add `--json-out aggregate.json` to save it.
 
-Current local aggregate: **409 Python and 34 JavaScript tests pass** with fixtures. The portable split is 323 Python plus 34 JavaScript tests; the macOS process-identity split is 86 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
+Current local aggregate: **410 Python and 34 JavaScript tests pass** with fixtures. The portable split is 324 Python plus 34 JavaScript tests; the macOS process-identity split is 86 Python tests with no skips. This is the only current total; historical per-feature counts are in the [changelog](CHANGELOG.md).
 
 The suite drives the public `scripts/delegate.py` and a real stdio `scripts/delegate_mcp.py`. The frozen black-box contract is described in [public contracts](docs/CONTRACTS.md) and the [freeze marker](work/skill-verification/BLACKBOX_FROZEN.md). Process-identity tests launch real detached workers and need permission to inspect local processes; CI runs portable Python/JavaScript fixtures on Linux and a separately labelled `macos-process-identity` job. That macOS job is the intended required check, but a workflow cannot enforce it: selecting it under branch protection or a ruleset is a maintainer action and is not configured or tested by this repository. Some older white-box tests still inspect `claude_task` internals and are expected to move with the remaining runtime refactor.
 
@@ -194,3 +194,11 @@ Live macOS runs from a Claude Code coordinator with desktop runtime 0.177.4: a r
 
 - `read_dirs` and `required_files` (`--read-dir` / `--require-file`) apply only to the Claude backend. Other backends still refuse them with `wrong_backend` before a job exists; the message now says so and suggests listing readable absolute paths in the task text instead.
 - The MCP `delegate_start` and `delegate_revise` descriptions state the restriction. For this rejection the MCP error result adds a `hint`: drop the fields and resubmit with a new `request_id` (a refused request keeps its ID, so changed inputs on the same ID fail with `request_conflict`), or retry the original ID unchanged only when the earlier outcome is unknown. The CLI message carries no hint.
+
+### Optional Qoder profile: DeepSeek-Flash (2026-12-15)
+
+- `qoder_model` (MCP) or `--qoder-model` (CLI) also selects `DeepSeek-Flash`, at a fixed `max`. The default stays `Qwen4-Max` / `xhigh`.
+- `DeepSeek-Flash` is Qoder's versionless name for DeepSeek's current Flash release; on 2026-12-15 Qoder's model description named it DeepSeek-V4.1-Flash-1214. Qoder's records name it by the internal key `dfmodel`, which carries no version, so verification proves Qoder's DeepSeek-Flash but not which release it serves.
+- It is a separate route from the `opencode` backend's DeepSeek model; only naming Qoder together with DeepSeek selects it, and neither route stands in for the other.
+
+Live macOS runs from a Claude Code coordinator on qodercli 1.1.103: a direct probe, a read-only first round with one same-session revision, and one read-only job through an installed copy, all verified as `dfmodel` / `max`. The MCP path on this profile is covered by fixtures only.

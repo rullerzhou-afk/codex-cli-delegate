@@ -174,7 +174,8 @@ its provider and Pi model id come from that saved entry. Qoder jobs add
 `qoder_compatibility`; `qoder_tools` enters request digests only for Qoder
 requests and `qoder_model` only when given. A Qoder job's `model` and `effort`
 hold one entry of `qoder_backend.PROFILES` (default `Qwen4-Max` / `xhigh`;
-`GLM-5.4`, `Step-5` and `GLM-5.3-Flash` run at `high`).
+`GLM-5.4`, `Step-5` and `GLM-5.3-Flash` run at `high`; `DeepSeek-Flash` runs
+at `max`).
 
 Each entry in `rounds` begins as `claude_task.new_round(...)` and gains
 lifecycle fields as it runs. Current round fields include: `round`, `kind`,

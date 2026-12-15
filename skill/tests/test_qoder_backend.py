@@ -124,7 +124,8 @@ class QoderBackendTests(unittest.TestCase):
         self.save()
         self.assertIn("model_unverified", self.verify()["reasons"])
         self.assertEqual(qd.NATIVE_KEYS, {"Qwen4-Max": "qmodel_latest", "GLM-5.4": "gmodel_latest",
-                                          "Step-5": "jmodel", "GLM-5.3-Flash": "gfmodel"})
+                                          "Step-5": "jmodel", "GLM-5.3-Flash": "gfmodel",
+                                          "DeepSeek-Flash": "dfmodel"})
         self.assertEqual(set(qd.NATIVE_KEYS), set(qd.PROFILES))
 
     def test_profile_report_permissions_and_isolation_fail_closed(self):
@@ -175,7 +176,8 @@ class QoderBackendTests(unittest.TestCase):
                 self.assertIn(reason, " ".join(result["reasons"]))
 
     def test_unsaved_or_damaged_profile_never_verifies(self):
-        for model, effort in ((None, None), ("GLM-5.4", "xhigh"), (qd.MODEL, "high"), ("Qwen3.8-Max", "xhigh")):
+        for model, effort in ((None, None), ("GLM-5.4", "xhigh"), (qd.MODEL, "high"), ("Qwen3.8-Max", "xhigh"),
+                              ("DeepSeek-Flash", "high"), ("DeepSeek-V4-Pro", "max")):
             with self.subTest(model=model, effort=effort):
                 self.job.update(model=model, effort=effort)
                 result = self.verify()
@@ -195,6 +197,31 @@ class QoderBackendTests(unittest.TestCase):
         result = self.verify()
         self.assertTrue(result["ok"], result["reasons"])
         self.assertEqual((result["efforts"], result["assistant_models"]), (["high"], ["GLM-5.4"]))
+
+    def deepseek_flash_round(self, key="dfmodel", effort="max"):
+        """A DeepSeek-Flash round shaped like the live 1.1.103 run of 2026-12-15."""
+        self.job.update(model="DeepSeek-Flash", effort="max")
+        self.native[1] = dict(self.config(model=key, effort=effort))
+        for row in self.native:
+            if row.get("type") == "assistant":
+                row["message"]["model"] = key
+        self.stream[0]["model"] = "DeepSeek-Flash"
+        self.stream[1]["message"]["model"] = key  # 1.1.103 streams the internal key
+        self.stream[-1]["modelUsage"] = {key: {}}
+        self.save()
+        return self.verify()
+
+    def test_deepseek_flash_verifies_at_max_with_its_pinned_key(self):
+        result = self.deepseek_flash_round()
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual((result["efforts"], result["assistant_models"]), (["max"], ["dfmodel"]))
+        # Another DeepSeek key (V4-Pro is dmodel) or a dropped/lower effort never passes.
+        self.assertIn("model_unverified", self.deepseek_flash_round(key="dmodel")["reasons"])
+        for effort in ("high", None):
+            with self.subTest(effort=effort):
+                result = self.deepseek_flash_round(effort=effort)
+                self.assertFalse(result["ok"])
+                self.assertFalse(result["effort_verified"])
 
     def test_tool_use_outside_the_selection_is_a_profile_mismatch(self):
         shell = dict(type="assistant", session_id=SESSION,
@@ -335,7 +362,8 @@ class QoderBackendTests(unittest.TestCase):
         return "\n".join("  --" + flag + " <x>  text" for flag in flags)
 
     def listing(self, *names):
-        return "MODEL\n" + "\n".join(names or ("Auto", "Qwen4-Max", "GLM-5.4", "Step-5", "GLM-5.3-Flash"))
+        return "MODEL\n" + "\n".join(names or ("Auto", "Qwen4-Max", "GLM-5.4", "Step-5", "GLM-5.3-Flash",
+                                                "DeepSeek-V4-Pro", "DeepSeek-Flash"))
 
     def test_preflight_checks_options_and_the_account_model_list(self):
         node = self.root / "node"
@@ -410,7 +438,7 @@ class QoderBackendTests(unittest.TestCase):
 
     def test_profile_table_and_default(self):
         self.assertEqual(qd.PROFILES, {"Qwen4-Max": "xhigh", "GLM-5.4": "high", "Step-5": "high",
-                                       "GLM-5.3-Flash": "high"})
+                                       "GLM-5.3-Flash": "high", "DeepSeek-Flash": "max"})
         self.assertEqual(qd.resolve_profile(), ("Qwen4-Max", "xhigh"))
         ctx = DelegateService(str(self.root / "state"), "/bin/echo").context("owner")
         started, prepare = self.start_qoder(ctx)
@@ -419,6 +447,11 @@ class QoderBackendTests(unittest.TestCase):
         self.assertIsNone(started["session_id"])
         job = ctx.load_owned(started["job_id"])
         self.assertEqual((job["model"], job["effort"], job["backend"]), ("Qwen4-Max", "xhigh", "qoder"))
+        # A separate state dir, since the default job above still holds the checkout.
+        ctx = DelegateService(str(self.root / "state-deepseek"), "/bin/echo").context("owner")
+        started, prepare = self.start_qoder(ctx, "--qoder-model", "DeepSeek-Flash")
+        self.assertEqual(prepare.call_args.kwargs["model"], "DeepSeek-Flash")
+        self.assertEqual((started["qoder_model"], started["qoder_effort"]), ("DeepSeek-Flash", "max"))
 
     def test_selected_model_is_saved_and_revision_keeps_it(self):
         ctx = DelegateService(str(self.root / "state"), "/bin/echo").context("owner")
@@ -442,7 +475,8 @@ class QoderBackendTests(unittest.TestCase):
     def test_unknown_model_is_refused_before_any_probe_request_or_job(self):
         service = DelegateService(str(self.root / "state"), "/bin/echo")
         ctx = service.context("owner")
-        for model in ("Qwen3.8-Max", "qwen4-max", "Sonus", "Ultimate", "Auto", ""):
+        for model in ("Qwen3.8-Max", "qwen4-max", "Sonus", "Ultimate", "Auto", "", "DeepSeek-V4-Pro",
+                      "deepseek-flash", "DeepSeek-V4.1-Flash-1214"):
             with self.subTest(model=model):
                 with patch.object(qd.subprocess, "check_output") as probe:
                     with self.assertRaises(ct.CliError) as got:
